@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SongMatch — Find songs you'll love</title>
+  <meta name="description" content="Upload a song you love. We listen to it and find more songs that feel the same." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23e50914'/%3E%3Cpath d='M42 16v22.5a7.5 7.5 0 1 1-4-6.6V24l-12 3v14.5a7.5 7.5 0 1 1-4-6.6V21l20-5z' fill='%23fff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="logo" href="#" id="logoHome" aria-label="SongMatch home">
+        <span class="logo-dot" aria-hidden="true"></span>
+        <span class="logo-text">Song<em>Match</em></span>
+      </a>
+      <span class="nav-badge">Free preview</span>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- ============ SCREEN 1 · HOME ============ -->
+    <section class="screen active" id="screen-home">
+      <div class="hero">
+        <h1>Find your next<br /><span class="grad">favorite song.</span></h1>
+        <p class="hero-sub">
+          Upload a song you love. We listen to it — the beat, the mood, the words —
+          and find more songs that feel the same.
+        </p>
+
+        <div class="dropzone" id="dropzone" role="button" tabindex="0"
+             aria-label="Upload a song. Click or drag a file here.">
+          <div class="dropzone-glow" aria-hidden="true"></div>
+          <svg class="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v12.55A4 4 0 1 0 14 19V7h4V3h-6z"/>
+          </svg>
+          <p class="dropzone-title">Drop your song here</p>
+          <p class="dropzone-hint">or</p>
+          <button class="btn btn-primary" id="browseBtn" type="button">Choose a file</button>
+          <p class="dropzone-note">MP3, WAV, M4A and more · Nothing leaves your device</p>
+          <input type="file" id="fileInput" accept="audio/*" hidden />
+        </div>
+
+        <div class="demo-row">
+          <p class="demo-label">No song handy? Try a sample vibe:</p>
+          <div class="demo-chips">
+            <button class="chip chip-demo" type="button" data-demo="party">Fast &amp; happy</button>
+            <button class="chip chip-demo" type="button" data-demo="heartbreak">Slow &amp; emotional</button>
+            <button class="chip chip-demo" type="button" data-demo="chill">Smooth &amp; chill</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="how">
+        <h2 class="how-title">How it works</h2>
+        <div class="how-grid">
+          <div class="how-card">
+            <div class="how-num">1</div>
+            <h3>You upload</h3>
+            <p>Pick any song from your phone or computer.</p>
+          </div>
+          <div class="how-card">
+            <div class="how-num">2</div>
+            <h3>We listen</h3>
+            <p>We feel the beat, the mood, and what the words say.</p>
+          </div>
+          <div class="how-card">
+            <div class="how-num">3</div>
+            <h3>You discover</h3>
+            <p>Get songs that match — plus the story behind each artist.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ SCREEN 2 · LISTENING ============ -->
+    <section class="screen" id="screen-analyzing" aria-live="polite">
+      <div class="analyzing">
+        <div class="equalizer" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <h2 class="analyzing-status" id="analyzingStatus">Listening to your song…</h2>
+        <p class="analyzing-file" id="analyzingFile"></p>
+        <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+      </div>
+    </section>
+
+    <!-- ============ SCREEN 3 · RESULTS ============ -->
+    <section class="screen" id="screen-results">
+
+      <div class="results-head">
+        <h2>Here's what we heard</h2>
+        <button class="btn btn-ghost" id="restartBtn" type="button">↺ Try another song</button>
+      </div>
+
+      <div class="yoursong card">
+        <div class="yoursong-top">
+          <div class="yoursong-art" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3v12.55A4 4 0 1 0 14 19V7h4V3h-6z"/></svg>
+          </div>
+          <div>
+            <p class="yoursong-label">Your song</p>
+            <h3 class="yoursong-name" id="songName">song.mp3</h3>
+          </div>
+        </div>
+        <audio id="songPlayer" controls hidden></audio>
+
+        <div class="traits">
+          <div class="trait">
+            <p class="trait-label">Type of music</p>
+            <p class="trait-value" id="traitGenre">Pop</p>
+          </div>
+          <div class="trait">
+            <p class="trait-label">Mood</p>
+            <p class="trait-value" id="traitMood">Happy</p>
+          </div>
+          <div class="trait">
+            <p class="trait-label">Beat speed</p>
+            <p class="trait-value" id="traitBeat">Fast</p>
+            <p class="trait-extra" id="traitBeatExtra">About 120 beats every minute</p>
+          </div>
+          <div class="trait">
+            <p class="trait-label">The words talk about</p>
+            <p class="trait-value" id="traitTheme">Love</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="matches-head">
+        <h2>Songs you'll love</h2>
+        <div class="filter-chips" role="group" aria-label="Filter matches">
+          <button class="chip active" type="button" data-filter="all">All matches</button>
+          <button class="chip" type="button" data-filter="beat">Same beat</button>
+          <button class="chip" type="button" data-filter="mood">Same mood</button>
+          <button class="chip" type="button" data-filter="theme">Same story</button>
+        </div>
+      </div>
+
+      <div class="match-grid" id="matchGrid"><!-- match cards injected here --></div>
+      <p class="no-matches" id="noMatches" hidden>
+        No songs in this group — tap <strong>All matches</strong> to see everything we found.
+      </p>
+
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>SongMatch · a design preview — song list and artist facts are for demonstration.</p>
+  </footer>
+
+  <script src="catalog.js"></script>
+  <script src="analyzer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
