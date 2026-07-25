@@ -1,6 +1,6 @@
 /* ==========================================================================
    SongMatch — app flow
-   Home (upload) → Listening (animation while we analyze) → Results
+   Home (type a song name) → Reading its vibe (animation) → Results
    ========================================================================== */
 
 const $ = (id) => document.getElementById(id);
@@ -13,7 +13,6 @@ const screens = {
 
 let currentMatches = [];
 let currentProfile = null;
-let currentObjectUrl = null;
 
 function showScreen(name) {
   Object.values(screens).forEach((s) => s.classList.remove("active"));
@@ -23,121 +22,170 @@ function showScreen(name) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-/* ---------- Upload ---------- */
-
-const dropzone = $("dropzone");
-const fileInput = $("fileInput");
-
-$("browseBtn").addEventListener("click", (e) => {
-  e.stopPropagation();
-  fileInput.click();
-});
-dropzone.addEventListener("click", () => fileInput.click());
-dropzone.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" || e.key === " ") {
-    e.preventDefault();
-    fileInput.click();
-  }
-});
-
-["dragenter", "dragover"].forEach((evt) =>
-  dropzone.addEventListener(evt, (e) => {
-    e.preventDefault();
-    dropzone.classList.add("dragover");
-  })
-);
-["dragleave", "drop"].forEach((evt) =>
-  dropzone.addEventListener(evt, (e) => {
-    e.preventDefault();
-    dropzone.classList.remove("dragover");
-  })
-);
-dropzone.addEventListener("drop", (e) => {
-  const file = e.dataTransfer.files && e.dataTransfer.files[0];
-  if (file) handleFile(file);
-});
-fileInput.addEventListener("change", () => {
-  if (fileInput.files[0]) handleFile(fileInput.files[0]);
-  fileInput.value = "";
-});
-
-document.querySelectorAll(".chip-demo").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    const profile = DEMO_PROFILES[btn.dataset.demo];
-    runFlow(Promise.resolve({ ...profile }), profile.name, null);
-  })
-);
-
-function handleFile(file) {
-  if (!file.type.startsWith("audio/") && !/\.(mp3|wav|m4a|aac|ogg|flac|opus|wma)$/i.test(file.name)) {
-    dropzone.querySelector(".dropzone-title").textContent = "That doesn't look like a song — try an audio file";
-    return;
-  }
-  if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
-  currentObjectUrl = URL.createObjectURL(file);
-  runFlow(analyzeFile(file), file.name, currentObjectUrl);
+function initialsOf(artist) {
+  return artist
+    .replace(/^(The|A)\s+/i, "")
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
 }
 
-/* ---------- Listening screen ---------- */
+function listenUrl(song) {
+  return "https://www.youtube.com/results?search_query=" +
+    encodeURIComponent(`${song.artist} ${song.title}`);
+}
+
+/* ---------- Search ---------- */
+
+const searchInput = $("searchInput");
+const suggestBox = $("suggestBox");
+let suggestions = [];
+let activeIndex = -1;
+
+function renderSuggestions(list, query) {
+  suggestions = list;
+  activeIndex = -1;
+  suggestBox.innerHTML = "";
+
+  if (!query.trim()) {
+    closeSuggestions();
+    return;
+  }
+
+  if (!list.length) {
+    const empty = document.createElement("div");
+    empty.className = "suggest-empty";
+    empty.textContent = "We don't know that one yet — try another song name.";
+    suggestBox.appendChild(empty);
+  } else {
+    list.forEach((song, i) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "suggest-item";
+      item.setAttribute("role", "option");
+      item.dataset.index = i;
+      item.innerHTML = `
+        <span class="suggest-avatar" aria-hidden="true">${initialsOf(song.artist)}</span>
+        <span class="suggest-text">
+          <span class="suggest-title">${song.title}</span>
+          <span class="suggest-artist">${song.artist} · ${song.year}</span>
+        </span>
+        <span class="suggest-go" aria-hidden="true">→</span>`;
+      item.addEventListener("click", () => chooseSong(song));
+      suggestBox.appendChild(item);
+    });
+  }
+
+  suggestBox.hidden = false;
+  searchInput.setAttribute("aria-expanded", "true");
+}
+
+function closeSuggestions() {
+  suggestBox.hidden = true;
+  searchInput.setAttribute("aria-expanded", "false");
+  activeIndex = -1;
+}
+
+function highlightActive() {
+  const items = suggestBox.querySelectorAll(".suggest-item");
+  items.forEach((el, i) => el.classList.toggle("active", i === activeIndex));
+  if (activeIndex >= 0 && items[activeIndex]) {
+    items[activeIndex].scrollIntoView({ block: "nearest" });
+  }
+}
+
+searchInput.addEventListener("input", () => {
+  renderSuggestions(searchSongs(searchInput.value), searchInput.value);
+});
+
+searchInput.addEventListener("focus", () => {
+  if (searchInput.value.trim()) {
+    renderSuggestions(searchSongs(searchInput.value), searchInput.value);
+  }
+});
+
+searchInput.addEventListener("keydown", (e) => {
+  if (suggestBox.hidden && e.key !== "Enter") return;
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    activeIndex = Math.min(activeIndex + 1, suggestions.length - 1);
+    highlightActive();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    activeIndex = Math.max(activeIndex - 1, 0);
+    highlightActive();
+  } else if (e.key === "Enter") {
+    const pick = suggestions[activeIndex >= 0 ? activeIndex : 0];
+    if (pick) chooseSong(pick);
+  } else if (e.key === "Escape") {
+    closeSuggestions();
+  }
+});
+
+document.addEventListener("click", (e) => {
+  if (!$("searchwrap").contains(e.target)) closeSuggestions();
+});
+
+/* Popular one-tap picks on the home screen */
+
+popularSongs().forEach((song) => {
+  const chip = document.createElement("button");
+  chip.type = "button";
+  chip.className = "chip chip-popular";
+  chip.innerHTML =
+    `<b>${song.title}</b><span class="chip-artist">${song.artist}</span>`;
+  chip.addEventListener("click", () => chooseSong(song));
+  $("popularChips").appendChild(chip);
+});
+
+/* ---------- Reading-the-vibe screen ---------- */
 
 const STATUS_LINES = [
-  "Listening to your song…",
+  "Found it! Reading its vibe…",
   "Feeling the beat…",
   "Reading the mood…",
   "Checking what the words say…",
   "Finding songs you'll love…",
 ];
 
-function runFlow(analysisPromise, displayName, audioUrl) {
+function chooseSong(song) {
+  closeSuggestions();
+  searchInput.blur();
   showScreen("analyzing");
-  $("analyzingFile").textContent = displayName;
+  $("analyzingFile").textContent = `${song.title} — ${song.artist}`;
   const statusEl = $("analyzingStatus");
   const bar = $("progressBar");
-  bar.style.width = "4%";
+  bar.style.width = "6%";
 
   let step = 0;
   statusEl.textContent = STATUS_LINES[0];
   const ticker = setInterval(() => {
     step = Math.min(step + 1, STATUS_LINES.length - 1);
     statusEl.textContent = STATUS_LINES[step];
-    bar.style.width = `${8 + (step / (STATUS_LINES.length - 1)) * 80}%`;
-  }, 850);
+    bar.style.width = `${10 + (step / (STATUS_LINES.length - 1)) * 80}%`;
+  }, 650);
 
-  const minWait = new Promise((res) => setTimeout(res, 4400));
-
-  Promise.all([analysisPromise, minWait])
-    .then(([profile]) => {
-      clearInterval(ticker);
-      bar.style.width = "100%";
-      currentProfile = profile;
-      setTimeout(() => renderResults(profile, audioUrl), 350);
-    })
-    .catch(() => {
-      clearInterval(ticker);
-      statusEl.textContent = "Hmm, we couldn't read that file — try another one.";
-      setTimeout(() => showScreen("home"), 2200);
-    });
+  setTimeout(() => {
+    clearInterval(ticker);
+    bar.style.width = "100%";
+    setTimeout(() => renderResults(profileFromSong(song)), 300);
+  }, 3300);
 }
 
 /* ---------- Results ---------- */
 
-function renderResults(profile, audioUrl) {
+function renderResults(profile) {
+  currentProfile = profile;
   $("songName").textContent = profile.name;
+  $("songArtist").textContent = `by ${profile.artist} · ${profile.song.year}`;
+  $("songListen").href = listenUrl(profile.song);
   $("traitGenre").textContent = profile.genre;
   $("traitMood").textContent = profile.mood;
   $("traitBeat").textContent = profile.speed;
-  $("traitBeatExtra").textContent =
-    `About ${profile.tempo} beats every minute`;
+  $("traitBeatExtra").textContent = `About ${profile.tempo} beats every minute`;
   $("traitTheme").textContent = profile.theme;
-
-  const player = $("songPlayer");
-  if (audioUrl) {
-    player.src = audioUrl;
-    player.hidden = false;
-  } else {
-    player.removeAttribute("src");
-    player.hidden = true;
-  }
 
   currentMatches = matchSongs(profile);
   setFilter("all");
@@ -159,16 +207,6 @@ function setFilter(filter) {
   $("noMatches").hidden = list.length > 0;
 }
 
-function initialsOf(artist) {
-  return artist
-    .replace(/^(The|A)\s+/i, "")
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase();
-}
-
 function renderMatchCards(list) {
   const grid = $("matchGrid");
   grid.innerHTML = "";
@@ -179,7 +217,6 @@ function renderMatchCards(list) {
     card.className = "match-card";
     card.style.animationDelay = `${i * 60}ms`;
 
-    const searchQuery = encodeURIComponent(`${song.artist} ${song.title}`);
     const about = song.about;
 
     card.innerHTML = `
@@ -197,7 +234,7 @@ function renderMatchCards(list) {
       <p class="match-why"><strong>Why it matches:</strong> ${whyItMatches(match, currentProfile)}</p>
       <div class="match-actions">
         <a class="link-listen" target="_blank" rel="noopener"
-           href="https://www.youtube.com/results?search_query=${searchQuery}">▶ Listen</a>
+           href="${listenUrl(song)}">▶ Listen</a>
         <button class="btn-artist" type="button" aria-expanded="false">About the artist</button>
       </div>
       <div class="artist-panel">
@@ -226,9 +263,10 @@ function renderMatchCards(list) {
 /* ---------- Navigation ---------- */
 
 function goHome() {
-  const player = $("songPlayer");
-  player.pause();
   showScreen("home");
+  searchInput.value = "";
+  closeSuggestions();
+  searchInput.focus();
 }
 
 $("restartBtn").addEventListener("click", goHome);

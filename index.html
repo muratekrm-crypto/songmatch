@@ -27,30 +27,27 @@
       <div class="hero">
         <h1>Find your next<br /><span class="grad">favorite song.</span></h1>
         <p class="hero-sub">
-          Upload a song you love. We listen to it — the beat, the mood, the words —
-          and find more songs that feel the same.
+          Type the name of a song you love. We read its vibe — the beat, the mood,
+          the words — and find more songs that feel the same.
         </p>
 
-        <div class="dropzone" id="dropzone" role="button" tabindex="0"
-             aria-label="Upload a song. Click or drag a file here.">
-          <div class="dropzone-glow" aria-hidden="true"></div>
-          <svg class="dropzone-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 3v12.55A4 4 0 1 0 14 19V7h4V3h-6z"/>
-          </svg>
-          <p class="dropzone-title">Drop your song here</p>
-          <p class="dropzone-hint">or</p>
-          <button class="btn btn-primary" id="browseBtn" type="button">Choose a file</button>
-          <p class="dropzone-note">MP3, WAV, M4A and more · Nothing leaves your device</p>
-          <input type="file" id="fileInput" accept="audio/*" hidden />
+        <div class="searchwrap" id="searchwrap">
+          <div class="searchbox">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/>
+            </svg>
+            <input type="text" id="searchInput" class="search-input"
+                   placeholder="Type a song name…" autocomplete="off"
+                   aria-label="Type a song name" aria-expanded="false"
+                   role="combobox" aria-controls="suggestBox" />
+          </div>
+          <div class="suggest" id="suggestBox" role="listbox" hidden></div>
+          <p class="search-note">We always show the artist next to each song, so you know exactly which one it is.</p>
         </div>
 
-        <div class="demo-row">
-          <p class="demo-label">No song handy? Try a sample vibe:</p>
-          <div class="demo-chips">
-            <button class="chip chip-demo" type="button" data-demo="party">Fast &amp; happy</button>
-            <button class="chip chip-demo" type="button" data-demo="heartbreak">Slow &amp; emotional</button>
-            <button class="chip chip-demo" type="button" data-demo="chill">Smooth &amp; chill</button>
-          </div>
+        <div class="popular-row">
+          <p class="popular-label">Or start with a popular song:</p>
+          <div class="popular-chips" id="popularChips"><!-- filled by app.js --></div>
         </div>
       </div>
 
@@ -59,13 +56,13 @@
         <div class="how-grid">
           <div class="how-card">
             <div class="how-num">1</div>
-            <h3>You upload</h3>
-            <p>Pick any song from your phone or computer.</p>
+            <h3>You type a name</h3>
+            <p>Write the name of a song you love and pick it from the list.</p>
           </div>
           <div class="how-card">
             <div class="how-num">2</div>
-            <h3>We listen</h3>
-            <p>We feel the beat, the mood, and what the words say.</p>
+            <h3>We read its vibe</h3>
+            <p>The beat, the mood, and what the words say — in plain words.</p>
           </div>
           <div class="how-card">
             <div class="how-num">3</div>
@@ -83,7 +80,7 @@
           <span></span><span></span><span></span><span></span><span></span>
           <span></span><span></span><span></span><span></span>
         </div>
-        <h2 class="analyzing-status" id="analyzingStatus">Listening to your song…</h2>
+        <h2 class="analyzing-status" id="analyzingStatus">Reading your song's vibe…</h2>
         <p class="analyzing-file" id="analyzingFile"></p>
         <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
       </div>
@@ -104,10 +101,12 @@
           </div>
           <div>
             <p class="yoursong-label">Your song</p>
-            <h3 class="yoursong-name" id="songName">song.mp3</h3>
+            <h3 class="yoursong-name" id="songName">Song name</h3>
+            <p class="yoursong-artist" id="songArtist">by Artist</p>
           </div>
+          <a class="link-listen yoursong-listen" id="songListen" target="_blank"
+             rel="noopener" href="#">▶ Listen</a>
         </div>
-        <audio id="songPlayer" controls hidden></audio>
 
         <div class="traits">
           <div class="trait">
@@ -153,7 +152,7 @@
   </footer>
 
   <script src="catalog.js"></script>
-  <script src="analyzer.js"></script>
+  <script src="search.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
