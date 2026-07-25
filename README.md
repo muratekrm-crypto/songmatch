@@ -1,6 +1,6 @@
 # SongMatch 🎵
 
-**Find your next favorite song.** Type the name of a song you love — SongMatch reads its vibe and finds more songs that feel the same, plus the real-life story behind every artist.
+**Find your next favorite song.** Type the name of a song you love — SongMatch searches millions of songs live, reads the picked song's vibe, and finds more songs that feel the same, plus the real-life story behind every artist.
 
 A premium red-and-black web app designed for everyone: no music jargon, just plain words.
 
@@ -19,18 +19,23 @@ python3 -m http.server 8000
 
 ## What it does
 
-1. **You type a name** — a big search box with instant suggestions. Every suggestion shows the **artist and year next to the song name**, so you always know exactly which song you're picking (there can be many songs with the same name). Popular one-tap picks are right below for people who don't know where to start.
-2. **We read its vibe** — the picked song's profile in four plain-word tiles:
-   - **Type of music** — *Pop, Rock, Hip-hop, Dance, R&B / Soul, Slow ballad, Latin, Reggae*
-   - **Mood** — *Happy, Sad, Calm,* or *Full of energy*
-   - **Beat speed** — *Slow / Medium / Fast*, plus "about N beats every minute"
-   - **The words talk about** — *Love, Heartbreak, Party time,* or *Life & dreams*
-3. **You discover** — a ranked list of similar songs with:
-   - a **match %** ring,
-   - a plain-words reason (*"It has the same fast beat and that happy feeling"*),
-   - filters (*Same beat / Same mood / Same story*),
-   - a **Listen** link,
-   - and an **About the artist** panel with real-life info: real name, where they were born, their story, what they're famous for, and a fun fact.
+1. **You type a name** — a big search box with instant suggestions from two places at once:
+   - **the live song catalog** — Apple's free public search API, covering millions of songs (no account or key needed), and
+   - **our own tagged catalog** of 37 well-known songs.
+
+   Every suggestion shows the **artist and year next to the song name**, so you always know exactly which song you're picking — type "Unstoppable" and you'll see Sia's and The Score's versions side by side, with cover art.
+2. **We read its vibe** — for live-catalog songs the app really listens: it downloads the song's official 30-second preview and analyzes it in your browser to find the beat speed and energy. The result is shown in four plain-word tiles: **Type of music · Mood · Beat speed · The words talk about**. If the preview can't be analyzed, a sensible guess from the song's music type steps in.
+3. **You discover**:
+   - **About the artist** — real-life info for the picked song's artist: curated stories for catalog artists, and **live Wikipedia summaries with a photo** for everyone else.
+   - **Songs you'll love** — ranked matches with a match % ring, plain-words reasons, and filters (*Same beat / Same mood / Same story*).
+   - **More from this artist** — fresh songs by the same artist from the live catalog, each with a tap-to-play 30-second taste.
+   - A 30-second player for your picked song, and **Listen** links everywhere.
+
+If the internet is unreachable, everything falls back to the built-in catalog with a friendly message — the app never dead-ends.
+
+## Why not Spotify / YouTube APIs?
+
+Spotify, YouTube and Apple Music's full APIs all require registered developer accounts, secret keys, or paid tokens — none of which can live safely inside a public web page. Apple's *search* API is the one big catalog that is free, keyless, and browser-friendly, which makes it the right engine for this stage of the app. Swapping in Spotify/YouTube later only means replacing the two functions `searchRemote()` and `moreFromArtist()` in `search.js` with server-side calls.
 
 ## Design
 
@@ -41,8 +46,9 @@ python3 -m http.server 8000
 
 ## Honest notes (prototype limits)
 
-- Search and suggestions come from a built-in demo catalog of 37 well-known songs (`catalog.js`), each tagged with its beat speed, mood, type and story. In production this would be a full music database + streaming-service API, and the vibe data would come from real audio analysis on the server.
-- Artist facts are written from public knowledge for demonstration; a live app would pull them from a music encyclopedia API.
+- Similar-song matches come from our tagged catalog of 37 songs, because matching needs vibe tags (beat, mood, story, type). A production version would tag songs at scale with server-side audio analysis.
+- Browsers can't understand sung words, so "The words talk about" is a stable per-song pick nudged by the song's mood; production would plug in a lyrics service at `pickTheme()`.
+- Curated artist facts in `catalog.js` are written from public knowledge; live artist info comes from Wikipedia.
 
 ## Files
 
@@ -50,6 +56,6 @@ python3 -m http.server 8000
 |---|---|
 | `index.html` | The three screens: Home (search), Reading the vibe, Results |
 | `style.css` | The red & black premium theme |
-| `search.js` | Song search, profiles and matching logic |
-| `catalog.js` | Demo song catalog with artist real-life info |
+| `search.js` | Live + local search, preview-audio analysis, artist info, matching |
+| `catalog.js` | Tagged song catalog with curated artist stories |
 | `app.js` | Screen flow, search box, rendering |

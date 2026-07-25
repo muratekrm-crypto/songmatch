@@ -1,6 +1,6 @@
 /* ==========================================================================
    SongMatch — app flow
-   Home (type a song name) → Reading its vibe (animation) → Results
+   Home (type a song name, live search) → Reading its vibe → Results
    ========================================================================== */
 
 const $ = (id) => document.getElementById(id);
@@ -32,54 +32,104 @@ function initialsOf(artist) {
     .toUpperCase();
 }
 
-function listenUrl(song) {
+function listenUrl(title, artist) {
   return "https://www.youtube.com/results?search_query=" +
-    encodeURIComponent(`${song.artist} ${song.title}`);
+    encodeURIComponent(`${artist} ${title}`);
 }
 
-/* ---------- Search ---------- */
+function bigArtwork(url) {
+  return url ? url.replace("100x100", "300x300") : "";
+}
+
+/* ---------- Search (built-in catalog + live song catalog) ---------- */
 
 const searchInput = $("searchInput");
 const suggestBox = $("suggestBox");
-let suggestions = [];
+let suggestions = [];   // unified rows: {remote, title, artist, year, song?, artwork?}
 let activeIndex = -1;
+let searchToken = 0;
+let debounceTimer = null;
 
-function renderSuggestions(list, query) {
-  suggestions = list;
+function localRows(query) {
+  return searchSongs(query).map((song) => ({
+    remote: false,
+    song,
+    title: song.title,
+    artist: song.artist,
+    year: song.year,
+    artwork: "",
+  }));
+}
+
+function renderSuggestions(rows, note) {
+  suggestions = rows;
   activeIndex = -1;
   suggestBox.innerHTML = "";
 
+  rows.forEach((row, i) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "suggest-item";
+    item.setAttribute("role", "option");
+    item.dataset.index = i;
+    const avatar = row.artwork
+      ? `<img class="suggest-avatar" src="${row.artwork}" alt="" loading="lazy" />`
+      : `<span class="suggest-avatar" aria-hidden="true">${initialsOf(row.artist)}</span>`;
+    item.innerHTML = `
+      ${avatar}
+      <span class="suggest-text">
+        <span class="suggest-title">${row.title}</span>
+        <span class="suggest-artist">${row.artist}${row.year ? " · " + row.year : ""}</span>
+      </span>
+      <span class="suggest-go" aria-hidden="true">→</span>`;
+    item.addEventListener("click", () => chooseRow(row));
+    suggestBox.appendChild(item);
+  });
+
+  if (note) {
+    const el = document.createElement("div");
+    el.className = "suggest-empty";
+    el.textContent = note;
+    suggestBox.appendChild(el);
+  }
+
+  if (rows.length || note) {
+    suggestBox.hidden = false;
+    searchInput.setAttribute("aria-expanded", "true");
+  } else {
+    closeSuggestions();
+  }
+}
+
+async function runSearch(query) {
+  const token = ++searchToken;
   if (!query.trim()) {
     closeSuggestions();
     return;
   }
 
-  if (!list.length) {
-    const empty = document.createElement("div");
-    empty.className = "suggest-empty";
-    empty.textContent = "We don't know that one yet — try another song name.";
-    suggestBox.appendChild(empty);
-  } else {
-    list.forEach((song, i) => {
-      const item = document.createElement("button");
-      item.type = "button";
-      item.className = "suggest-item";
-      item.setAttribute("role", "option");
-      item.dataset.index = i;
-      item.innerHTML = `
-        <span class="suggest-avatar" aria-hidden="true">${initialsOf(song.artist)}</span>
-        <span class="suggest-text">
-          <span class="suggest-title">${song.title}</span>
-          <span class="suggest-artist">${song.artist} · ${song.year}</span>
-        </span>
-        <span class="suggest-go" aria-hidden="true">→</span>`;
-      item.addEventListener("click", () => chooseSong(song));
-      suggestBox.appendChild(item);
-    });
-  }
+  const local = localRows(query);
+  renderSuggestions(local, "Searching millions of songs…");
 
-  suggestBox.hidden = false;
-  searchInput.setAttribute("aria-expanded", "true");
+  let note = "";
+  let remote = [];
+  try {
+    remote = dedupeAgainstCatalog(
+      await searchRemote(query),
+      local.map((r) => r.song)
+    );
+  } catch (err) {
+    note = local.length
+      ? ""
+      : "Can't reach the big song catalog right now — try a popular song below, or check your internet.";
+  }
+  if (token !== searchToken) return; // a newer search took over
+
+  const rows = local.concat(remote).slice(0, 8);
+  if (!rows.length && !note) {
+    note = "We couldn't find that one — check the spelling and try again.";
+  }
+  renderSuggestions(rows, note);
 }
 
 function closeSuggestions() {
@@ -97,13 +147,12 @@ function highlightActive() {
 }
 
 searchInput.addEventListener("input", () => {
-  renderSuggestions(searchSongs(searchInput.value), searchInput.value);
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => runSearch(searchInput.value), 250);
 });
 
 searchInput.addEventListener("focus", () => {
-  if (searchInput.value.trim()) {
-    renderSuggestions(searchSongs(searchInput.value), searchInput.value);
-  }
+  if (searchInput.value.trim()) runSearch(searchInput.value);
 });
 
 searchInput.addEventListener("keydown", (e) => {
@@ -118,7 +167,7 @@ searchInput.addEventListener("keydown", (e) => {
     highlightActive();
   } else if (e.key === "Enter") {
     const pick = suggestions[activeIndex >= 0 ? activeIndex : 0];
-    if (pick) chooseSong(pick);
+    if (pick) chooseRow(pick);
   } else if (e.key === "Escape") {
     closeSuggestions();
   }
@@ -136,7 +185,8 @@ popularSongs().forEach((song) => {
   chip.className = "chip chip-popular";
   chip.innerHTML =
     `<b>${song.title}</b><span class="chip-artist">${song.artist}</span>`;
-  chip.addEventListener("click", () => chooseSong(song));
+  chip.addEventListener("click", () =>
+    chooseRow({ remote: false, song, title: song.title, artist: song.artist }));
   $("popularChips").appendChild(chip);
 });
 
@@ -150,11 +200,11 @@ const STATUS_LINES = [
   "Finding songs you'll love…",
 ];
 
-function chooseSong(song) {
+function chooseRow(row) {
   closeSuggestions();
   searchInput.blur();
   showScreen("analyzing");
-  $("analyzingFile").textContent = `${song.title} — ${song.artist}`;
+  $("analyzingFile").textContent = `${row.title} — ${row.artist}`;
   const statusEl = $("analyzingStatus");
   const bar = $("progressBar");
   bar.style.width = "6%";
@@ -165,13 +215,24 @@ function chooseSong(song) {
     step = Math.min(step + 1, STATUS_LINES.length - 1);
     statusEl.textContent = STATUS_LINES[step];
     bar.style.width = `${10 + (step / (STATUS_LINES.length - 1)) * 80}%`;
-  }, 650);
+  }, 750);
 
-  setTimeout(() => {
-    clearInterval(ticker);
-    bar.style.width = "100%";
-    setTimeout(() => renderResults(profileFromSong(song)), 300);
-  }, 3300);
+  const work = row.remote
+    ? profileFromRemote(row)
+    : Promise.resolve(profileFromSong(row.song));
+  const minWait = new Promise((res) => setTimeout(res, 3600));
+
+  Promise.all([work, minWait])
+    .then(([profile]) => {
+      clearInterval(ticker);
+      bar.style.width = "100%";
+      setTimeout(() => renderResults(profile), 300);
+    })
+    .catch(() => {
+      clearInterval(ticker);
+      statusEl.textContent = "Hmm, something went wrong — please try again.";
+      setTimeout(goHome, 2200);
+    });
 }
 
 /* ---------- Results ---------- */
@@ -179,18 +240,158 @@ function chooseSong(song) {
 function renderResults(profile) {
   currentProfile = profile;
   $("songName").textContent = profile.name;
-  $("songArtist").textContent = `by ${profile.artist} · ${profile.song.year}`;
-  $("songListen").href = listenUrl(profile.song);
+  $("songArtist").textContent =
+    `by ${profile.artist}${profile.year ? " · " + profile.year : ""}`;
+  $("songListen").href = listenUrl(profile.name, profile.artist);
   $("traitGenre").textContent = profile.genre;
   $("traitMood").textContent = profile.mood;
   $("traitBeat").textContent = profile.speed;
   $("traitBeatExtra").textContent = `About ${profile.tempo} beats every minute`;
   $("traitTheme").textContent = profile.theme;
 
+  const art = $("songArt");
+  const artIcon = $("songArtIcon");
+  if (profile.artwork) {
+    art.src = bigArtwork(profile.artwork);
+    art.hidden = false;
+    artIcon.style.display = "none";
+  } else {
+    art.removeAttribute("src");
+    art.hidden = true;
+    artIcon.style.display = "";
+  }
+
+  const player = $("previewPlayer");
+  const playerLabel = $("previewLabel");
+  if (profile.previewUrl) {
+    player.src = profile.previewUrl;
+    player.hidden = false;
+    playerLabel.hidden = false;
+  } else {
+    player.removeAttribute("src");
+    player.hidden = true;
+    playerLabel.hidden = true;
+  }
+
   currentMatches = matchSongs(profile);
   setFilter("all");
+  renderArtistCard(profile);
+  renderMoreFromArtist(profile);
   showScreen("results");
 }
+
+/* "About the artist" card for the picked song */
+
+function renderArtistCard(profile) {
+  const card = $("artistCard");
+  const title = $("artistCardTitle");
+  const body = $("artistCardBody");
+  const photo = $("artistCardPhoto");
+  title.textContent = `About ${profile.artist}`;
+  photo.hidden = true;
+  photo.removeAttribute("src");
+
+  if (profile.song) {
+    const a = profile.song.about;
+    body.innerHTML = `
+      <p class="artist-fact"><span class="fact-tag">Real name</span> ${a.realName}</p>
+      <p class="artist-fact"><span class="fact-tag">Born</span> ${a.born}</p>
+      <p class="artist-fact"><span class="fact-tag">Their story</span> ${a.from}</p>
+      <p class="artist-fact"><span class="fact-tag">Famous for</span> ${a.knownFor}</p>
+      <p class="artist-fact"><span class="fact-tag">Fun fact</span> ${a.fact}</p>`;
+    card.hidden = false;
+    return;
+  }
+
+  // Live pick: fetch the artist's real story from Wikipedia.
+  card.hidden = false;
+  body.innerHTML = `<p class="artist-fact">Looking up the artist's story…</p>`;
+  const token = (renderArtistCard.token = (renderArtistCard.token || 0) + 1);
+  wikiArtistInfo(profile.artist)
+    .then((info) => {
+      if (token !== renderArtistCard.token) return;
+      if (info.photo) {
+        photo.src = info.photo;
+        photo.hidden = false;
+      }
+      body.innerHTML = `
+        ${info.who ? `<p class="artist-fact"><span class="fact-tag">Who they are</span> ${info.who}</p>` : ""}
+        <p class="artist-fact">${info.story}</p>
+        <p class="artist-fact artist-source">From Wikipedia</p>`;
+    })
+    .catch(() => {
+      if (token !== renderArtistCard.token) return;
+      body.innerHTML =
+        `<p class="artist-fact">We couldn't load this artist's story right now.</p>`;
+    });
+}
+
+/* "More from this artist" — live from the big song catalog */
+
+let miniAudio = null;
+let miniPlayingBtn = null;
+
+function stopMiniAudio() {
+  if (miniAudio) {
+    miniAudio.pause();
+    miniAudio = null;
+  }
+  if (miniPlayingBtn) {
+    miniPlayingBtn.textContent = "▶";
+    miniPlayingBtn = null;
+  }
+}
+
+function renderMoreFromArtist(profile) {
+  const section = $("moreSection");
+  const list = $("moreList");
+  section.hidden = true;
+  list.innerHTML = "";
+  stopMiniAudio();
+
+  const token = (renderMoreFromArtist.token = (renderMoreFromArtist.token || 0) + 1);
+  moreFromArtist(profile.artist, profile.name)
+    .then((items) => {
+      if (token !== renderMoreFromArtist.token || !items.length) return;
+      $("moreTitle").textContent = `More from ${profile.artist}`;
+      items.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "more-row";
+        const avatar = item.artwork
+          ? `<img class="more-art" src="${item.artwork}" alt="" loading="lazy" />`
+          : `<span class="more-art more-art-blank" aria-hidden="true">${initialsOf(item.artist)}</span>`;
+        row.innerHTML = `
+          ${avatar}
+          <span class="more-text">
+            <span class="more-title">${item.title}</span>
+            <span class="more-year">${item.year || ""}</span>
+          </span>
+          ${item.previewUrl ? `<button class="play-mini" type="button" aria-label="Play a taste of ${item.title}">▶</button>` : ""}
+          <a class="link-listen" target="_blank" rel="noopener"
+             href="${listenUrl(item.title, item.artist)}">Listen</a>`;
+        const playBtn = row.querySelector(".play-mini");
+        if (playBtn) {
+          playBtn.addEventListener("click", () => {
+            if (miniPlayingBtn === playBtn) {
+              stopMiniAudio();
+              return;
+            }
+            stopMiniAudio();
+            miniAudio = new Audio(item.previewUrl);
+            miniAudio.play().catch(() => {});
+            miniAudio.addEventListener("ended", stopMiniAudio);
+            miniPlayingBtn = playBtn;
+            playBtn.textContent = "❚❚";
+          });
+        }
+        list.appendChild(row);
+      });
+      section.hidden = false;
+    })
+    .catch(() => { /* no network — just keep the section hidden */ });
+}
+
+/* ---------- Match filters & cards ---------- */
 
 const filterChips = document.querySelectorAll(".filter-chips .chip");
 filterChips.forEach((chip) =>
@@ -234,7 +435,7 @@ function renderMatchCards(list) {
       <p class="match-why"><strong>Why it matches:</strong> ${whyItMatches(match, currentProfile)}</p>
       <div class="match-actions">
         <a class="link-listen" target="_blank" rel="noopener"
-           href="${listenUrl(song)}">▶ Listen</a>
+           href="${listenUrl(song.title, song.artist)}">▶ Listen</a>
         <button class="btn-artist" type="button" aria-expanded="false">About the artist</button>
       </div>
       <div class="artist-panel">
@@ -263,6 +464,9 @@ function renderMatchCards(list) {
 /* ---------- Navigation ---------- */
 
 function goHome() {
+  stopMiniAudio();
+  const player = $("previewPlayer");
+  player.pause();
   showScreen("home");
   searchInput.value = "";
   closeSuggestions();

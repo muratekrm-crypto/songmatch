@@ -1,8 +1,10 @@
 /* ==========================================================================
    SongMatch — search & matching
-   Users type a song name. We show songs with that name — always with the
-   artist, so it's clear which song is which — then match the picked song
-   against the whole catalog by beat, mood, story and type of music.
+   Users type a song name. We search millions of songs live through Apple's
+   free public song catalog (plus our own tagged catalog) and always show the
+   artist next to each title, so it's clear which song is which. Picking a
+   song reads its vibe — really analyzing its 30-second preview when we can —
+   then matches it against our tagged catalog by beat, mood, story and type.
    ========================================================================== */
 
 /** Small stable hash so the same song always gets the same tie-breakers. */
@@ -61,6 +63,9 @@ function profileFromSong(song) {
     song,
     name: song.title,
     artist: song.artist,
+    year: song.year,
+    artwork: "",
+    previewUrl: "",
     tempo: song.tempo,
     speed: speedClass(song.tempo),
     genre: song.genre,
@@ -75,7 +80,12 @@ function profileFromSong(song) {
    ========================================================================== */
 
 function matchSongs(profile) {
-  return CATALOG.filter((song) => song !== profile.song)
+  const selfKey = normalize(profile.name) + "|" + normalize(profile.artist);
+  return CATALOG.filter(
+    (song) =>
+      song !== profile.song &&
+      normalize(song.title) + "|" + normalize(song.artist) !== selfKey
+  )
     .map((song) => {
       let score = 0;
       const reasons = [];
@@ -110,4 +120,256 @@ function whyItMatches(match, profile) {
   if (bits.length === 1) return `It has ${bits[0]}.`;
   const last = bits.pop();
   return `It has ${bits.join(", ")} and ${last}.`;
+}
+
+/* ==========================================================================
+   Live search — Apple's free public song catalog (no account needed)
+   ========================================================================== */
+
+const SONG_API = "https://itunes.apple.com/search";
+
+/** fetch with a timeout, so a slow or blocked network never hangs the app. */
+function fetchWithTimeout(url, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
+/** Turn the API's genre names into our friendly ones. */
+function friendlyGenre(rawGenre) {
+  const g = (rawGenre || "").toLowerCase();
+  if (g.includes("hip") || g.includes("rap")) return GENRES.HIPHOP;
+  if (g.includes("dance") || g.includes("electronic") || g.includes("house") || g.includes("techno")) return GENRES.DANCE;
+  if (g.includes("rock") || g.includes("metal") || g.includes("punk") || g.includes("alternative") || g.includes("grunge")) return GENRES.ROCK;
+  if (g.includes("r&b") || g.includes("soul") || g.includes("funk")) return GENRES.RNB;
+  if (g.includes("latin") || g.includes("reggaeton")) return GENRES.LATIN;
+  if (g.includes("reggae")) return GENRES.REGGAE;
+  if (g.includes("singer") || g.includes("songwriter") || g.includes("easy listening")) return GENRES.BALLAD;
+  return GENRES.POP;
+}
+
+function remoteItem(r) {
+  if (!r || !r.trackName || !r.artistName) return null;
+  return {
+    remote: true,
+    title: r.trackName,
+    artist: r.artistName,
+    year: r.releaseDate ? Number(r.releaseDate.slice(0, 4)) : "",
+    rawGenre: r.primaryGenreName || "",
+    artwork: r.artworkUrl100 || "",
+    previewUrl: r.previewUrl || "",
+  };
+}
+
+/** Search the live song catalog. Throws when the network is unreachable. */
+async function searchRemote(query) {
+  const url = `${SONG_API}?term=${encodeURIComponent(query)}&entity=song&limit=10`;
+  const res = await fetchWithTimeout(url, 6000);
+  if (!res.ok) throw new Error("search failed: " + res.status);
+  const data = await res.json();
+  const seen = new Set();
+  const items = [];
+  for (const r of data.results || []) {
+    const item = remoteItem(r);
+    if (!item) continue;
+    const key = normalize(item.title) + "|" + normalize(item.artist);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(item);
+  }
+  return items;
+}
+
+/** Drop remote results that duplicate a catalog song we already show. */
+function dedupeAgainstCatalog(remoteList, localList) {
+  const localKeys = new Set(
+    localList.map((s) => normalize(s.title) + "|" + normalize(s.artist))
+  );
+  return remoteList.filter(
+    (item) => !localKeys.has(normalize(item.title) + "|" + normalize(item.artist))
+  );
+}
+
+/** More songs by the same artist, straight from the live catalog. */
+async function moreFromArtist(artist, excludeTitle) {
+  const url = `${SONG_API}?term=${encodeURIComponent(artist)}&entity=song&attribute=artistTerm&limit=25`;
+  const res = await fetchWithTimeout(url, 6000);
+  if (!res.ok) throw new Error("artist search failed");
+  const data = await res.json();
+  const seen = new Set([normalize(excludeTitle).replace(/\s*[\(\[].*$/, "")]);
+  const items = [];
+  for (const r of data.results || []) {
+    const item = remoteItem(r);
+    if (!item || normalize(item.artist) !== normalize(artist)) continue;
+    // Treat "Song", "Song (Radio Edit)" and "Song [Live]" as the same song.
+    const key = normalize(item.title).replace(/\s*[\(\[].*$/, "");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(item);
+    if (items.length >= 5) break;
+  }
+  return items;
+}
+
+/* ==========================================================================
+   Artist info, live from Wikipedia (for songs outside our catalog)
+   ========================================================================== */
+
+async function wikiArtistInfo(artist) {
+  // "Mark Ronson ft. Bruno Mars" → look up "Mark Ronson"
+  const name = artist.split(/\s*(?:ft\.?\s|feat\.?\s|featuring\s|,|×)\s*/i)[0].trim();
+  const lookup = async (page) => {
+    const res = await fetchWithTimeout(
+      "https://en.wikipedia.org/api/rest_v1/page/summary/" +
+        encodeURIComponent(page.replace(/ /g, "_")), 6000);
+    if (!res.ok) throw new Error("no wiki page");
+    return res.json();
+  };
+  let d = await lookup(name);
+  if (d.type && d.type.includes("disambiguation")) d = await lookup(`${name} (musician)`);
+  if (!d.extract) throw new Error("no summary");
+  return {
+    name: d.title || name,
+    who: d.description || "",
+    story: d.extract,
+    photo: d.thumbnail ? d.thumbnail.source : "",
+  };
+}
+
+/* ==========================================================================
+   Reading the vibe of a live-catalog song
+   Really listens to the song's 30-second preview when the network allows;
+   otherwise falls back to a sensible guess from its genre.
+   ========================================================================== */
+
+function mixToMono(audioBuffer) {
+  const ch0 = audioBuffer.getChannelData(0);
+  if (audioBuffer.numberOfChannels === 1) return ch0;
+  const ch1 = audioBuffer.getChannelData(1);
+  const out = new Float32Array(ch0.length);
+  for (let i = 0; i < ch0.length; i++) out[i] = (ch0[i] + ch1[i]) / 2;
+  return out;
+}
+
+/** Loudness envelope: one number per short slice of the song. */
+function energyEnvelope(samples, frameSize, hop) {
+  const frames = Math.floor((samples.length - frameSize) / hop);
+  const env = new Float32Array(Math.max(frames, 0));
+  for (let f = 0; f < frames; f++) {
+    let sum = 0;
+    const start = f * hop;
+    for (let i = 0; i < frameSize; i += 4) {
+      const v = samples[start + i];
+      sum += v * v;
+    }
+    env[f] = Math.sqrt(sum / (frameSize / 4));
+  }
+  return env;
+}
+
+/** Beat speed: find the gap at which the loud hits repeat most strongly. */
+function estimateTempo(env, frameRate) {
+  const onset = new Float32Array(env.length);
+  for (let i = 1; i < env.length; i++) {
+    onset[i] = Math.max(0, env[i] - env[i - 1]);
+  }
+  const minBpm = 60, maxBpm = 190;
+  const minLag = Math.floor((60 / maxBpm) * frameRate);
+  const maxLag = Math.ceil((60 / minBpm) * frameRate);
+  let bestLag = 0, bestScore = -1;
+  for (let lag = minLag; lag <= maxLag && lag < onset.length; lag++) {
+    let score = 0;
+    for (let i = 0; i + lag < onset.length; i++) score += onset[i] * onset[i + lag];
+    // Slightly prefer typical song speeds so we don't pick double/half speed.
+    const bpm = (60 * frameRate) / lag;
+    score *= 1 - Math.abs(bpm - 118) / 400;
+    if (score > bestScore) { bestScore = score; bestLag = lag; }
+  }
+  if (!bestLag) return null;
+  let bpm = (60 * frameRate) / bestLag;
+  while (bpm < 60) bpm *= 2;
+  while (bpm > 190) bpm /= 2;
+  return Math.round(bpm);
+}
+
+function pickMood(bpm, energy, seed) {
+  const fast = bpm > 125, slow = bpm < 90;
+  const loud = energy > 0.12, quiet = energy < 0.06;
+  if (fast && loud) return MOODS.ENERGY;
+  if (slow && quiet) return seed % 2 ? MOODS.SAD : MOODS.CALM;
+  if (slow) return MOODS.CALM;
+  if (loud) return MOODS.HAPPY;
+  return seed % 3 === 0 ? MOODS.CALM : MOODS.HAPPY;
+}
+
+/**
+ * The story of the lyrics. A browser can't understand sung words by itself,
+ * so this is a stable pick per song, nudged by its mood; the full app would
+ * plug a lyrics-recognition service in here.
+ */
+function pickTheme(mood, seed) {
+  const options = {
+    [MOODS.SAD]: [THEMES.HEARTBREAK, THEMES.HEARTBREAK, THEMES.LOVE, THEMES.LIFE],
+    [MOODS.CALM]: [THEMES.LOVE, THEMES.HEARTBREAK, THEMES.LIFE, THEMES.LOVE],
+    [MOODS.HAPPY]: [THEMES.PARTY, THEMES.LOVE, THEMES.LIFE, THEMES.PARTY],
+    [MOODS.ENERGY]: [THEMES.PARTY, THEMES.LIFE, THEMES.LOVE, THEMES.PARTY],
+  };
+  const list = options[mood] || Object.values(THEMES);
+  return list[Math.abs(seed) % list.length];
+}
+
+/** Typical beat speeds and energy per type of music, for when we can't listen. */
+const GENRE_TEMPO_GUESS = {
+  [GENRES.DANCE]: 122, [GENRES.HIPHOP]: 95, [GENRES.ROCK]: 130,
+  [GENRES.RNB]: 90, [GENRES.BALLAD]: 72, [GENRES.LATIN]: 100,
+  [GENRES.REGGAE]: 78, [GENRES.POP]: 112,
+};
+const GENRE_ENERGY_GUESS = {
+  [GENRES.DANCE]: 0.16, [GENRES.HIPHOP]: 0.13, [GENRES.ROCK]: 0.16,
+  [GENRES.RNB]: 0.08, [GENRES.BALLAD]: 0.05, [GENRES.LATIN]: 0.13,
+  [GENRES.REGGAE]: 0.08, [GENRES.POP]: 0.11,
+};
+
+async function profileFromRemote(item) {
+  const seed = hashString(item.title + "|" + item.artist);
+  const genre = friendlyGenre(item.rawGenre);
+  let tempo = null, energy = null;
+
+  if (item.previewUrl) {
+    try {
+      const res = await fetchWithTimeout(item.previewUrl, 8000);
+      if (!res.ok) throw new Error("preview fetch failed");
+      const buf = await res.arrayBuffer();
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      const audio = await ctx.decodeAudioData(buf);
+      ctx.close();
+      const mono = mixToMono(audio);
+      const env = energyEnvelope(mono, 2048, 512);
+      tempo = estimateTempo(env, audio.sampleRate / 512);
+      energy = env.reduce((a, b) => a + b, 0) / (env.length || 1);
+    } catch (err) {
+      console.warn("SongMatch: could not listen to the preview, using a genre guess.", err);
+    }
+  }
+
+  if (!tempo) tempo = GENRE_TEMPO_GUESS[genre] + (seed % 21) - 10;
+  if (energy == null) energy = GENRE_ENERGY_GUESS[genre];
+
+  const mood = pickMood(tempo, energy, seed);
+  return {
+    song: null,
+    remoteItem: item,
+    name: item.title,
+    artist: item.artist,
+    year: item.year,
+    artwork: item.artwork,
+    previewUrl: item.previewUrl,
+    tempo,
+    speed: speedClass(tempo),
+    genre,
+    mood,
+    theme: pickTheme(mood, seed >>> 2),
+    seed,
+  };
 }

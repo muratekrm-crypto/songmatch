@@ -42,7 +42,7 @@
                    role="combobox" aria-controls="suggestBox" />
           </div>
           <div class="suggest" id="suggestBox" role="listbox" hidden></div>
-          <p class="search-note">We always show the artist next to each song, so you know exactly which one it is.</p>
+          <p class="search-note">We search millions of songs. The artist is always shown next to each name, so you know exactly which song it is.</p>
         </div>
 
         <div class="popular-row">
@@ -96,8 +96,9 @@
 
       <div class="yoursong card">
         <div class="yoursong-top">
-          <div class="yoursong-art" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M12 3v12.55A4 4 0 1 0 14 19V7h4V3h-6z"/></svg>
+          <div class="yoursong-art">
+            <img id="songArt" alt="" hidden />
+            <svg id="songArtIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12.55A4 4 0 1 0 14 19V7h4V3h-6z"/></svg>
           </div>
           <div>
             <p class="yoursong-label">Your song</p>
@@ -107,6 +108,8 @@
           <a class="link-listen yoursong-listen" id="songListen" target="_blank"
              rel="noopener" href="#">▶ Listen</a>
         </div>
+        <p class="preview-label" id="previewLabel" hidden>Hear a 30-second taste:</p>
+        <audio id="previewPlayer" controls hidden></audio>
 
         <div class="traits">
           <div class="trait">
@@ -129,6 +132,14 @@
         </div>
       </div>
 
+      <div class="card artistcard" id="artistCard" hidden>
+        <img id="artistCardPhoto" class="artistcard-photo" alt="" hidden />
+        <div class="artistcard-text">
+          <h3 id="artistCardTitle">About the artist</h3>
+          <div id="artistCardBody"></div>
+        </div>
+      </div>
+
       <div class="matches-head">
         <h2>Songs you'll love</h2>
         <div class="filter-chips" role="group" aria-label="Filter matches">
@@ -144,11 +155,16 @@
         No songs in this group — tap <strong>All matches</strong> to see everything we found.
       </p>
 
+      <div class="more" id="moreSection" hidden>
+        <h2 id="moreTitle">More from this artist</h2>
+        <div class="more-list" id="moreList"></div>
+      </div>
+
     </section>
   </main>
 
   <footer class="footer">
-    <p>SongMatch · a design preview — song list and artist facts are for demonstration.</p>
+    <p>SongMatch · a design preview · song search &amp; 30-second tastes from Apple's public song catalog · artist stories from Wikipedia and our notes.</p>
   </footer>
 
   <script src="catalog.js"></script>
