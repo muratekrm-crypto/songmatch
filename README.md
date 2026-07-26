@@ -21,7 +21,7 @@ python3 -m http.server 8000
 
 1. **You type a name** — a big search box with instant suggestions from two places at once:
    - **the live song catalog** — Apple's free public search API, covering millions of songs (no account or key needed), and
-   - **our own tagged catalog** of 37 well-known songs.
+   - **our own tagged catalog** of 49 well-known songs, including Turkish classics and hits.
 
    Every suggestion shows the **artist and year next to the song name**, so you always know exactly which song you're picking — type "Unstoppable" and you'll see Sia's and The Score's versions side by side, with cover art.
 2. **We read its vibe** — for live-catalog songs the app really listens: it downloads the song's official 30-second preview and analyzes it in your browser to find the beat speed and energy. The result is shown in four plain-word tiles: **Type of music · Mood · Beat speed · The words talk about**. If the preview can't be analyzed, a sensible guess from the song's music type steps in.
@@ -46,7 +46,7 @@ Spotify, YouTube and Apple Music's full APIs all require registered developer ac
 
 ## Honest notes (prototype limits)
 
-- Similar-song matches come from our tagged catalog of 37 songs, because matching needs vibe tags (beat, mood, story, type). A production version would tag songs at scale with server-side audio analysis.
+- Similar-song matches come from our tagged catalog of 49 songs, because matching needs vibe tags (beat, mood, story, type). A production version would tag songs at scale with server-side audio analysis.
 - Browsers can't understand sung words, so "The words talk about" is a stable per-song pick nudged by the song's mood; production would plug in a lyrics service at `pickTheme()`.
 - Curated artist facts in `catalog.js` are written from public knowledge; live artist info comes from Wikipedia.
 

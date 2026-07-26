@@ -25,7 +25,11 @@ function speedClass(bpm) {
 
 /** Lowercase and drop accents so "titi" finds "Títi". */
 function normalize(s) {
-  return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\u0131/g, "i"); // Turkish dotless i has no accent to strip — map it by hand
 }
 
 /** Find songs whose name (or artist) matches what the user typed. */
@@ -50,7 +54,7 @@ function searchSongs(query) {
 }
 
 /** Songs shown on the home screen as one-tap picks. */
-const POPULAR_TITLES = ["Blinding Lights", "Kill Bill", "Espresso", "Flowers"];
+const POPULAR_TITLES = ["Blinding Lights", "Şımarık", "Kill Bill", "Espresso"];
 function popularSongs() {
   return POPULAR_TITLES
     .map((t) => CATALOG.find((s) => s.title === t))
