@@ -166,6 +166,7 @@ function remoteItem(r) {
     rawGenre: r.primaryGenreName || "",
     artwork: r.artworkUrl100 || "",
     previewUrl: r.previewUrl || "",
+    appleUrl: r.trackViewUrl || "",
   };
 }
 
@@ -206,6 +207,7 @@ function deezerItem(t) {
     rawGenre: "",
     artwork: (t.album && (t.album.cover_medium || t.album.cover)) || "",
     previewUrl: t.preview || "",
+    appleUrl: "",
   };
 }
 
@@ -239,11 +241,12 @@ async function fetchStorefront(query, country, limit) {
 }
 
 /**
- * Search both live catalogs at once — Apple's stores and Deezer.
- * Results are interleaved source by source, then deduped, so a Turkish
- * query isn't buried under US results (and the other way around).
- * Every answer is remembered, so retyping the same thing costs nothing.
- * Throws only when every source is unreachable.
+ * Search the platform catalog. Every suggestion comes from Apple Music's
+ * catalog, so a song we show really exists on the big platforms — and a
+ * song the platforms don't have is simply not shown. Deezer steps in only
+ * as an emergency backup when Apple can't be reached at all, so the search
+ * never dies. Results are interleaved store by store and deduped; every
+ * answer is remembered, so retyping the same thing costs nothing.
  */
 const searchCache = new Map();
 
@@ -251,15 +254,16 @@ async function searchRemote(query) {
   const cacheKey = normalize(query.trim());
   if (searchCache.has(cacheKey)) return searchCache.get(cacheKey);
 
-  const attempts = [
-    ...storefrontsFor(query).map((c) => fetchStorefront(query, c, 8)),
-    searchDeezer(query),
-  ];
-  const settled = await Promise.allSettled(attempts);
-  const lists = settled
+  const settled = await Promise.allSettled(
+    storefrontsFor(query).map((c) => fetchStorefront(query, c, 8))
+  );
+  let lists = settled
     .filter((s) => s.status === "fulfilled")
     .map((s) => s.value);
-  if (!lists.length) throw new Error("song search unreachable");
+  if (!lists.length) {
+    // Apple is unreachable (blocked or throttled) — Deezer keeps us alive.
+    lists = [await searchDeezer(query)];
+  }
 
   const seen = new Set();
   const items = [];
@@ -275,6 +279,23 @@ async function searchRemote(query) {
   }
   searchCache.set(cacheKey, items);
   return items;
+}
+
+/* ==========================================================================
+   Exact platform pages for a picked song, resolved through song.link —
+   a public service that finds the same song on YouTube Music, Spotify
+   and Apple Music.
+   ========================================================================== */
+
+async function resolvePlatformLinks(appleUrl) {
+  const res = await fetchWithTimeout(
+    "https://api.song.link/v1-alpha.1/links?songIfSingle=true&url=" +
+      encodeURIComponent(appleUrl),
+    8000
+  );
+  if (!res.ok) throw new Error("link lookup failed: " + res.status);
+  const data = await res.json();
+  return data.linksByPlatform || {};
 }
 
 /** Drop remote results that duplicate a catalog song we already show. */

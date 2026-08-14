@@ -20,7 +20,7 @@ python3 -m http.server 8000
 ## What it does
 
 1. **You type a name** — a big search box with instant suggestions from two places at once:
-   - **two live song catalogs at once** — Apple's free public search API (the same catalog Shazam identifies songs against) and **Deezer's ~90-million-song catalog**. Apple is asked through its US and Turkish stores (plus France/Spain when the typed words look French or Spanish), Deezer through its keyless JSONP interface, and the answers are merged and deduped. Searches are cached and rate-limit friendly — if one catalog is down or throttled, the other still answers.
+   - **the platform catalog, live** — every suggestion comes from Apple Music's public search API (the same catalog Shazam identifies songs against), asked through its US and Turkish stores (plus France/Spain when the typed words look French or Spanish). A song the platforms don't have is simply not shown. Deezer's keyless API stands by as an emergency backup so search never dies, and results are cached and rate-limit friendly.
    - **our own tagged catalog** of 103 well-known songs across English, Turkish, Spanish and French.
 
    Every suggestion shows the **artist and year next to the song name**, so you always know exactly which song you're picking — type "Unstoppable" and you'll see Sia's and The Score's versions side by side, with cover art.
@@ -29,7 +29,8 @@ python3 -m http.server 8000
    - **About the artist** — real-life info for the picked song's artist: curated stories for catalog artists, and **live Wikipedia summaries with a photo** for everyone else.
    - **Songs you'll love** — ranked matches with a match % ring, plain-words reasons, and filters (*Same beat / Same mood / Same story*).
    - **More from this artist** — fresh songs by the same artist from the live catalog, each with a tap-to-play 30-second taste.
-   - A 30-second player for your picked song, and **Listen** links everywhere.
+   - **Listen on YouTube Music, Spotify and Apple Music** — three buttons on the picked song. The exact page on each platform is resolved live through the public song.link service (marked with a check when confirmed); until then the buttons open the song in each platform's own search. Match cards carry the same three links.
+   - A 30-second player for your picked song.
 
 If the internet is unreachable, everything falls back to the built-in catalog with a friendly message — the app never dead-ends.
 

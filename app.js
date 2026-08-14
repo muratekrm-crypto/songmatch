@@ -33,8 +33,21 @@ function initialsOf(artist) {
 }
 
 function listenUrl(title, artist) {
-  return "https://www.youtube.com/results?search_query=" +
+  return "https://music.youtube.com/search?q=" +
     encodeURIComponent(`${artist} ${title}`);
+}
+
+/** The three platform links for a song. Exact page when we have it,
+    otherwise the song opened in that platform's own search. */
+function platformLinksHtml(title, artist, appleUrl) {
+  const q = encodeURIComponent(`${artist} ${title}`);
+  return `
+    <a class="platform-link" target="_blank" rel="noopener" data-platform="youtubeMusic"
+       href="https://music.youtube.com/search?q=${q}">YouTube Music</a>
+    <a class="platform-link" target="_blank" rel="noopener" data-platform="spotify"
+       href="https://open.spotify.com/search/${q}">Spotify</a>
+    <a class="platform-link" target="_blank" rel="noopener" data-platform="appleMusic"
+       href="${appleUrl || `https://music.apple.com/us/search?term=${q}`}">Apple Music</a>`;
 }
 
 function bigArtwork(url) {
@@ -250,7 +263,27 @@ function renderResults(profile) {
   $("songName").textContent = profile.name;
   $("songArtist").textContent =
     `by ${profile.artist}${profile.year ? " · " + profile.year : ""}`;
-  $("songListen").href = listenUrl(profile.name, profile.artist);
+
+  // The three platforms, with exact pages filled in as soon as we have them.
+  const appleUrl = profile.remoteItem ? profile.remoteItem.appleUrl : "";
+  const platformRow = $("songPlatforms");
+  platformRow.innerHTML = platformLinksHtml(profile.name, profile.artist, appleUrl);
+  if (appleUrl) {
+    const token = (renderResults.linkToken = (renderResults.linkToken || 0) + 1);
+    resolvePlatformLinks(appleUrl)
+      .then((links) => {
+        if (token !== renderResults.linkToken) return;
+        for (const a of platformRow.querySelectorAll(".platform-link")) {
+          const hit = links[a.dataset.platform];
+          if (hit && hit.url) {
+            a.href = hit.url;
+            a.classList.add("verified");
+          }
+        }
+      })
+      .catch(() => { /* keep the search links — they always work */ });
+  }
+
   $("traitGenre").textContent = profile.genre;
   $("traitMood").textContent = profile.mood;
   $("traitBeat").textContent = profile.speed;
@@ -441,9 +474,10 @@ function renderMatchCards(list) {
         </div>
       </div>
       <p class="match-why"><strong>Why it matches:</strong> ${whyItMatches(match, currentProfile)}</p>
+      <div class="platform-links platform-links-small">
+        ${platformLinksHtml(song.title, song.artist, "")}
+      </div>
       <div class="match-actions">
-        <a class="link-listen" target="_blank" rel="noopener"
-           href="${listenUrl(song.title, song.artist)}">▶ Listen</a>
         <button class="btn-artist" type="button" aria-expanded="false">About the artist</button>
       </div>
       <div class="artist-panel">

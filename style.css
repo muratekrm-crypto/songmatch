@@ -467,7 +467,43 @@ img.suggest-avatar { object-fit: cover; border-radius: 12px; }
 
 .yoursong-name { font-size: 1.25rem; word-break: break-word; }
 .yoursong-artist { color: var(--text-dim); font-size: 0.95rem; margin-top: 2px; }
-.yoursong-listen { margin-left: auto; flex: none; }
+
+/* Platform links — YouTube Music · Spotify · Apple Music */
+
+.platform-wrap { margin-top: 18px; }
+.platform-label { color: var(--text-dim); font-size: 0.85rem; margin-bottom: 8px; }
+
+.platform-links { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.platform-link {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  transition: all 0.2s;
+}
+
+.platform-link::before { content: "▶ "; color: var(--red-bright); font-size: 0.7rem; }
+
+.platform-link:hover {
+  border-color: var(--red-bright);
+  color: var(--red-bright);
+  background: rgba(229, 9, 20, 0.08);
+}
+
+.platform-link.verified::after {
+  content: " ✓";
+  color: var(--red-bright);
+  font-weight: 800;
+}
+
+.platform-links-small .platform-link {
+  font-size: 0.76rem;
+  padding: 6px 10px;
+}
 
 .yoursong-art img {
   width: 100%;
