@@ -244,7 +244,16 @@ function deezerItem(t) {
     artwork: (t.album && (t.album.cover_medium || t.album.cover)) || "",
     previewUrl: t.preview || "",
     appleUrl: "",
+    albumId: (t.album && t.album.id) || null,
   };
+}
+
+/** The real genre of a backup-catalog song, from its album page. */
+async function deezerAlbumGenre(albumId) {
+  const d = await jsonp("https://api.deezer.com/album/" + albumId);
+  const name = d && d.genres && d.genres.data && d.genres.data[0] && d.genres.data[0].name;
+  if (!name) throw new Error("no album genre");
+  return name;
 }
 
 async function searchDeezer(query, limit = 15) {
@@ -484,10 +493,89 @@ function pickMood(bpm, energy, seed) {
   return seed % 3 === 0 ? MOODS.CALM : MOODS.HAPPY;
 }
 
+/* ---------- Reading the actual words: lyrics from LRCLIB ----------
+   LRCLIB is a free, open lyrics library (no account needed). When it has
+   the song, we read the real words and see what they talk about — in
+   Turkish, English, Spanish or French. */
+
+function cleanSongTitle(title) {
+  return title.replace(/\s*[\(\[].*$/, "").trim();
+}
+
+function cleanArtistName(artist) {
+  return artist.split(/\s*(?:ft\.?\s|feat\.?\s|featuring\s|,|&|×)\s*/i)[0].trim();
+}
+
+async function fetchLyrics(artist, title) {
+  const base = "https://lrclib.net/api";
+  const a = encodeURIComponent(cleanArtistName(artist));
+  const t = encodeURIComponent(cleanSongTitle(title));
+  let record = null;
+  const res = await fetchWithTimeout(`${base}/get?artist_name=${a}&track_name=${t}`, 6000);
+  if (res.ok) {
+    record = await res.json();
+  } else {
+    const res2 = await fetchWithTimeout(`${base}/search?artist_name=${a}&track_name=${t}`, 6000);
+    if (!res2.ok) throw new Error("lyrics lookup failed");
+    const list = await res2.json();
+    record = Array.isArray(list) && list.length ? list[0] : null;
+  }
+  if (!record) throw new Error("no lyrics found");
+  const text = record.plainLyrics ||
+    (record.syncedLyrics || "").replace(/\[[^\]]*\]/g, " ");
+  if (!text.trim()) throw new Error("no lyrics text");
+  return text;
+}
+
+/** Words that signal each story, across our four languages. */
+const THEME_WORDS = {
+  [THEMES.LOVE]: [
+    "love", "lover", "in love", "heart", "kiss", "aşk", "ask", "sevgil",
+    "seviyorum", "sevdim", "kalb", "kalp", "yürek", "canım", "canim", "öp",
+    "amor", "quiero", "te amo", "corazón", "corazon", "beso", "querte",
+    "amour", "aime", "cœur", "coeur", "embrasse",
+  ],
+  [THEMES.HEARTBREAK]: [
+    "goodbye", "tears", "cry", "broken", "without you", "miss you", "alone",
+    "hurt", "sorry", "ayrıl", "ayril", "veda", "unut", "gözyaş", "gozyas",
+    "hüzün", "huzun", "acı", "aci", "yalnız", "yalniz", "pişman", "pisman",
+    "sensiz", "adiós", "adios", "llor", "dolor", "olvid", "triste", "perdí",
+    "perdi", "seul", "pleur", "quitte", "pardonne", "chagrin",
+  ],
+  [THEMES.PARTY]: [
+    "dance", "dancing", "party", "club", "tonight", "shake", "dj",
+    "dans", "oyna", "eğlen", "eglen", "gece boyu",
+    "baila", "bailando", "fiesta", "rumba", "perreo",
+    "danse", "fête", "fete", "bouge", "soirée", "soiree",
+  ],
+  [THEMES.LIFE]: [
+    "life", "dream", "world", "believe", "alive", "free", "road",
+    "hayat", "dünya", "dunya", "hayal", "umut", "kader", "yol", "yaşa", "yasa",
+    "vida", "sueño", "sueno", "mundo", "camino", "libre",
+    "vie", "rêve", "reve", "monde", "chemin", "libre",
+  ],
+};
+
+/** What the real words talk about. Returns a theme, or null if unclear. */
+function themeFromLyrics(text) {
+  const t = normalize(text);
+  const scores = {};
+  for (const [theme, words] of Object.entries(THEME_WORDS)) {
+    let score = 0;
+    for (const word of words) {
+      const hits = t.split(normalize(word)).length - 1;
+      score += hits;
+    }
+    scores[theme] = score;
+  }
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  if (!ranked[0][1] || ranked[0][1] < 2) return null;
+  return ranked[0][0];
+}
+
 /**
- * The story of the lyrics. A browser can't understand sung words by itself,
- * so this is a stable pick per song, nudged by its mood; the full app would
- * plug a lyrics-recognition service in here.
+ * The story of the lyrics when we couldn't read the real words —
+ * a stable pick per song, nudged by its mood.
  */
 function pickTheme(mood, seed) {
   const options = {
@@ -500,21 +588,97 @@ function pickTheme(mood, seed) {
   return list[Math.abs(seed) % list.length];
 }
 
-/** How sharp/sparkly the sound is: how often the wave crosses zero. */
-function zeroCrossingRate(samples) {
-  let crossings = 0;
-  const step = 4;
-  for (let i = step; i < samples.length; i += step) {
-    if ((samples[i] >= 0) !== (samples[i - step] >= 0)) crossings++;
+/* ---------- Listening deeper: is the song in a bright or a dark key? ----------
+   Songs in a major key sound bright and happy; songs in a minor key sound
+   dark and emotional. We find out by measuring which notes the song leans
+   on — the same clue human ears use. */
+
+function fftInPlace(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      const tr = re[i]; re[i] = re[j]; re[j] = tr;
+      const ti = im[i]; im[i] = im[j]; im[j] = ti;
+    }
   }
-  return crossings / (samples.length / step);
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = i + k + len / 2;
+        const or_ = re[b] * cr - im[b] * ci;
+        const oi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - or_; im[b] = im[a] - oi;
+        re[a] += or_; im[a] += oi;
+        const nr = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+  }
+}
+
+function pearsonRotated(chroma, profile, rot) {
+  let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+  for (let i = 0; i < 12; i++) {
+    const x = chroma[(i + rot) % 12], y = profile[i];
+    sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+  }
+  const cov = sxy - (sx * sy) / 12;
+  const den = Math.sqrt((sxx - (sx * sx) / 12) * (syy - (sy * sy) / 12));
+  return den ? cov / den : 0;
+}
+
+const KEY_MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+const KEY_MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+
+/** Returns { mode: "major"|"minor", brightness (Hz) } or null. */
+function detectKeyAndBrightness(mono, sr) {
+  const N = 4096;
+  if (mono.length < N) return null;
+  const chroma = new Float32Array(12);
+  const hop = Math.max(N, Math.floor(mono.length / 40));
+  const re = new Float32Array(N), im = new Float32Array(N);
+  let centroidSum = 0, frames = 0;
+  for (let start = 0; start + N <= mono.length; start += hop) {
+    for (let i = 0; i < N; i++) {
+      const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1));
+      re[i] = mono[start + i] * w;
+      im[i] = 0;
+    }
+    fftInPlace(re, im);
+    let mag = 0, weighted = 0;
+    for (let b = 1; b < N / 2; b++) {
+      const f = (b * sr) / N;
+      const m = Math.hypot(re[b], im[b]);
+      mag += m; weighted += m * f;
+      if (f >= 55 && f <= 4000) {
+        const pc = ((Math.round(12 * Math.log2(f / 440)) % 12) + 21) % 12;
+        chroma[pc] += m;
+      }
+    }
+    if (mag > 0) { centroidSum += weighted / mag; frames++; }
+  }
+  if (!frames) return null;
+  let best = { mode: null, r: -2 };
+  for (let rot = 0; rot < 12; rot++) {
+    const rMaj = pearsonRotated(chroma, KEY_MAJOR, rot);
+    const rMin = pearsonRotated(chroma, KEY_MINOR, rot);
+    if (rMaj > best.r) best = { mode: "major", r: rMaj };
+    if (rMin > best.r) best = { mode: "minor", r: rMin };
+  }
+  return { mode: best.mode, brightness: centroidSum / frames };
 }
 
 /** Judge the type of music from the sound itself, when the catalog gives none. */
-function pickGenreFromSound(bpm, energy, brightness, seed) {
+function pickGenreFromSound(bpm, energy, brightnessHz, seed) {
   const fast = bpm > 125, slow = bpm < 90;
   const loud = energy > 0.12, quiet = energy < 0.06;
-  const bright = brightness > 0.09;
+  const bright = brightnessHz > 1900;
   if (slow && quiet) return GENRES.BALLAD;
   if (slow && bright) return GENRES.RNB;
   if (slow) return seed % 2 ? GENRES.RNB : GENRES.HIPHOP;
@@ -524,6 +688,17 @@ function pickGenreFromSound(bpm, energy, brightness, seed) {
   if (loud && bright) return GENRES.DANCE;
   if (loud) return GENRES.POP;
   return seed % 2 ? GENRES.POP : GENRES.RNB;
+}
+
+/** Mood from what we actually heard: key, speed and loudness. */
+function pickMoodFromSound(bpm, energy, mode, seed) {
+  if (!mode) return pickMood(bpm, energy, seed);
+  const fast = bpm >= 120, slow = bpm <= 95;
+  const loud = energy > 0.1;
+  if (mode === "minor") return fast ? MOODS.ENERGY : MOODS.SAD;
+  if (fast) return loud ? MOODS.ENERGY : MOODS.HAPPY;
+  if (slow) return MOODS.CALM;
+  return loud ? MOODS.HAPPY : MOODS.CALM;
 }
 
 /** The platform's own genre names, tidied up for the screen. */
@@ -551,47 +726,80 @@ const GENRE_ENERGY_GUESS = {
   [GENRES.REGGAE]: 0.08, [GENRES.POP]: 0.11, [GENRES.COUNTRY]: 0.1,
 };
 
+/** Really listen to the 30-second preview: beat, loudness, key, brightness. */
+async function analyzePreview(item) {
+  if (!item.previewUrl) throw new Error("no preview");
+  const res = await fetchWithTimeout(item.previewUrl, 8000);
+  if (!res.ok) throw new Error("preview fetch failed");
+  const buf = await res.arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  const audio = await ctx.decodeAudioData(buf);
+  ctx.close();
+  const mono = mixToMono(audio);
+  const env = energyEnvelope(mono, 2048, 512);
+  const key = detectKeyAndBrightness(mono, audio.sampleRate);
+  return {
+    tempo: estimateTempo(env, audio.sampleRate / 512),
+    energy: env.reduce((a, b) => a + b, 0) / (env.length || 1),
+    mode: key ? key.mode : null,
+    brightness: key ? key.brightness : null,
+  };
+}
+
 async function profileFromRemote(item) {
   const seed = hashString(item.title + "|" + item.artist);
-  let tempo = null, energy = null, brightness = null;
 
-  if (item.previewUrl) {
-    try {
-      const res = await fetchWithTimeout(item.previewUrl, 8000);
-      if (!res.ok) throw new Error("preview fetch failed");
-      const buf = await res.arrayBuffer();
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
-      const audio = await ctx.decodeAudioData(buf);
-      ctx.close();
-      const mono = mixToMono(audio);
-      const env = energyEnvelope(mono, 2048, 512);
-      tempo = estimateTempo(env, audio.sampleRate / 512);
-      energy = env.reduce((a, b) => a + b, 0) / (env.length || 1);
-      brightness = zeroCrossingRate(mono);
-    } catch (err) {
-      console.warn("SongMatch: could not listen to the preview, using a genre guess.", err);
-    }
-  }
+  // Three real lookups at once: the sound, the words, and (when the catalog
+  // gave no genre) the album's genre page.
+  const [audioR, lyricsR, albumGenreR] = await Promise.allSettled([
+    analyzePreview(item),
+    fetchLyrics(item.artist, item.title),
+    item.rawGenre || !item.albumId
+      ? Promise.reject(new Error("not needed"))
+      : deezerAlbumGenre(item.albumId),
+  ]);
 
-  // Type of music: trust the platform's own genre when it gives one;
-  // otherwise judge it from the sound of the preview itself.
-  let genre, genreLabel;
-  if (item.rawGenre) {
-    genre = friendlyGenre(item.rawGenre);
-    genreLabel = platformGenreLabel(item.rawGenre);
-  } else if (tempo != null && energy != null) {
-    genre = pickGenreFromSound(tempo, energy, brightness == null ? 0.08 : brightness, seed);
+  const audio = audioR.status === "fulfilled" ? audioR.value : null;
+  let tempo = audio && audio.tempo;
+  let energy = audio ? audio.energy : null;
+
+  // Type of music: the platform's own genre first, then the album's genre,
+  // then a judgement from the sound itself.
+  const rawGenre =
+    item.rawGenre ||
+    (albumGenreR.status === "fulfilled" ? albumGenreR.value : "");
+  let genre, genreLabel, genreSource;
+  if (rawGenre) {
+    genre = friendlyGenre(rawGenre);
+    genreLabel = platformGenreLabel(rawGenre);
+    genreSource = "platform";
+  } else if (audio && tempo) {
+    genre = pickGenreFromSound(tempo, energy, audio.brightness || 1500, seed);
     genreLabel = genre;
+    genreSource = "sound";
   } else {
     genre = GENRES.POP;
     genreLabel = genre;
+    genreSource = "guess";
   }
 
   if (!tempo) tempo = GENRE_TEMPO_GUESS[genre] + (seed % 21) - 10;
   if (energy == null) energy = GENRE_ENERGY_GUESS[genre];
 
-  const mood = pickMood(tempo, energy, seed);
+  // Mood: from what we actually heard — key (bright/dark), speed, loudness.
+  const mood = audio
+    ? pickMoodFromSound(tempo, energy, audio.mode, seed)
+    : pickMood(tempo, energy, seed);
+
+  // The words: read the real lyrics when they exist.
+  let theme = null, lyricsFound = false;
+  if (lyricsR.status === "fulfilled") {
+    theme = themeFromLyrics(lyricsR.value);
+    if (theme) lyricsFound = true;
+  }
+  if (!theme) theme = pickTheme(mood, seed >>> 2);
+
   return {
     song: null,
     remoteItem: item,
@@ -604,9 +812,12 @@ async function profileFromRemote(item) {
     speed: speedClass(tempo),
     genre,
     genreLabel,
+    genreSource,
     mood,
-    theme: pickTheme(mood, seed >>> 2),
-    guessedTheme: true,
+    moodSource: audio ? "sound" : "guess",
+    theme,
+    lyricsFound,
+    guessedTheme: !lyricsFound,
     lang: guessLang(item),
     seed,
   };

@@ -290,6 +290,28 @@ function renderResults(profile) {
   $("traitBeatExtra").textContent = `About ${profile.tempo} beats every minute`;
   $("traitTheme").textContent = profile.theme;
 
+  // Say where each answer came from, so nothing pretends to be more than it is.
+  const setExtra = (id, text) => {
+    const el = $(id);
+    el.textContent = text || "";
+    el.hidden = !text;
+  };
+  if (profile.song) {
+    // Curated catalog songs are hand-tagged — no captions needed.
+    setExtra("traitGenreExtra", "");
+    setExtra("traitMoodExtra", "");
+    setExtra("traitThemeExtra", "");
+  } else {
+    setExtra("traitGenreExtra",
+      profile.genreSource === "platform" ? "The platform's own label"
+        : profile.genreSource === "sound" ? "Judged from the sound"
+        : "Our best guess");
+    setExtra("traitMoodExtra",
+      profile.moodSource === "sound" ? "From the song's key, speed and loudness" : "Our best guess");
+    setExtra("traitThemeExtra",
+      profile.lyricsFound ? "From the song's real words" : "Our best guess");
+  }
+
   const art = $("songArt");
   const artIcon = $("songArtIcon");
   if (profile.artwork) {

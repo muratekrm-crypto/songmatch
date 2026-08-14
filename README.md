@@ -24,7 +24,11 @@ python3 -m http.server 8000
    - **our own tagged catalog** of 103 well-known songs across English, Turkish, Spanish and French.
 
    Every suggestion shows the **artist and year next to the song name**, so you always know exactly which song you're picking — type "Unstoppable" and you'll see Sia's and The Score's versions side by side, with cover art.
-2. **We read its vibe** — for live-catalog songs the app really listens: it downloads the song's official 30-second preview and analyzes it in your browser to find the beat speed and energy. The result is shown in four plain-word tiles: **Type of music · Mood · Beat speed · The words talk about**. If the preview can't be analyzed, a sensible guess from the song's music type steps in.
+2. **We read its vibe** — for live-catalog songs the app really works it out, and each tile says where its answer came from:
+   - **Beat speed** — measured from the 30-second preview's audio wave.
+   - **Mood** — from the song's musical key (major sounds bright, minor sounds dark — detected by analyzing which notes the song leans on), plus speed and loudness.
+   - **The words talk about** — the real lyrics are fetched from LRCLIB (a free open lyrics library) and read for love / heartbreak / party / life words in Turkish, English, Spanish and French. Only when no lyrics exist does a guess step in — and the tile says so.
+   - **Type of music** — the platform's own genre label; for backup-catalog songs the album's genre page is fetched, and only as a last resort is it judged from the sound.
 3. **You discover**:
    - **About the artist** — real-life info for the picked song's artist: curated stories for catalog artists, and **live Wikipedia summaries with a photo** for everyone else.
    - **Songs you'll love** — ranked matches with a match % ring, plain-words reasons, and filters (*Same beat / Same mood / Same story*). Matching is language-aware (a Turkish pick favors Turkish songs) and same-artist-aware, and the "type of music" shown is the platform's own genre name — judged from the actual sound when the catalog gives none.
