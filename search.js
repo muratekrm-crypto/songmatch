@@ -54,7 +54,10 @@ function searchSongs(query) {
 }
 
 /** Songs shown on the home screen as one-tap picks. */
-const POPULAR_TITLES = ["Blinding Lights", "Şımarık", "Kill Bill", "Espresso"];
+const POPULAR_TITLES = [
+  "Blinding Lights", "Şımarık", "Despacito",
+  "Dernière Danse", "Kill Bill", "Espresso",
+];
 function popularSongs() {
   return POPULAR_TITLES
     .map((t) => CATALOG.find((s) => s.title === t))
@@ -148,6 +151,7 @@ function friendlyGenre(rawGenre) {
   if (g.includes("r&b") || g.includes("soul") || g.includes("funk")) return GENRES.RNB;
   if (g.includes("latin") || g.includes("reggaeton")) return GENRES.LATIN;
   if (g.includes("reggae")) return GENRES.REGGAE;
+  if (g.includes("country")) return GENRES.COUNTRY;
   if (g.includes("singer") || g.includes("songwriter") || g.includes("easy listening")) return GENRES.BALLAD;
   return GENRES.POP;
 }
@@ -165,21 +169,46 @@ function remoteItem(r) {
   };
 }
 
-/** Search the live song catalog. Throws when the network is unreachable. */
-async function searchRemote(query) {
-  const url = `${SONG_API}?term=${encodeURIComponent(query)}&entity=song&limit=10`;
+/**
+ * The song stores we search at the same time, so songs in every language
+ * surface properly: United States (English), Turkey, France and Spain.
+ */
+const STOREFRONTS = ["US", "TR", "FR", "ES"];
+
+async function fetchStorefront(query, country, limit) {
+  const url = `${SONG_API}?term=${encodeURIComponent(query)}&entity=song&limit=${limit}&country=${country}`;
   const res = await fetchWithTimeout(url, 6000);
   if (!res.ok) throw new Error("search failed: " + res.status);
   const data = await res.json();
+  return (data.results || []).map(remoteItem).filter(Boolean);
+}
+
+/**
+ * Search the live song catalog across all four stores at once.
+ * Results are interleaved store by store, then deduped, so a Turkish query
+ * isn't buried under US results (and the other way around).
+ * Throws only when every store is unreachable.
+ */
+async function searchRemote(query) {
+  const settled = await Promise.allSettled(
+    STOREFRONTS.map((c) => fetchStorefront(query, c, 8))
+  );
+  const lists = settled
+    .filter((s) => s.status === "fulfilled")
+    .map((s) => s.value);
+  if (!lists.length) throw new Error("song search unreachable");
+
   const seen = new Set();
   const items = [];
-  for (const r of data.results || []) {
-    const item = remoteItem(r);
-    if (!item) continue;
-    const key = normalize(item.title) + "|" + normalize(item.artist);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push(item);
+  for (let i = 0; i < 8; i++) {
+    for (const list of lists) {
+      const item = list[i];
+      if (!item) continue;
+      const key = normalize(item.title) + "|" + normalize(item.artist);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(item);
+    }
   }
   return items;
 }
@@ -194,23 +223,39 @@ function dedupeAgainstCatalog(remoteList, localList) {
   );
 }
 
-/** More songs by the same artist, straight from the live catalog. */
+/** More songs by the same artist, from all four song stores at once. */
 async function moreFromArtist(artist, excludeTitle) {
-  const url = `${SONG_API}?term=${encodeURIComponent(artist)}&entity=song&attribute=artistTerm&limit=25`;
-  const res = await fetchWithTimeout(url, 6000);
-  if (!res.ok) throw new Error("artist search failed");
-  const data = await res.json();
+  const settled = await Promise.allSettled(
+    STOREFRONTS.map((c) =>
+      fetchWithTimeout(
+        `${SONG_API}?term=${encodeURIComponent(artist)}&entity=song&attribute=artistTerm&limit=25&country=${c}`,
+        6000
+      )
+        .then((res) => {
+          if (!res.ok) throw new Error("artist search failed");
+          return res.json();
+        })
+        .then((data) => (data.results || []).map(remoteItem).filter(Boolean))
+    )
+  );
+  const lists = settled
+    .filter((s) => s.status === "fulfilled")
+    .map((s) => s.value);
+  if (!lists.length) throw new Error("artist search unreachable");
+
   const seen = new Set([normalize(excludeTitle).replace(/\s*[\(\[].*$/, "")]);
   const items = [];
-  for (const r of data.results || []) {
-    const item = remoteItem(r);
-    if (!item || normalize(item.artist) !== normalize(artist)) continue;
-    // Treat "Song", "Song (Radio Edit)" and "Song [Live]" as the same song.
-    const key = normalize(item.title).replace(/\s*[\(\[].*$/, "");
-    if (seen.has(key)) continue;
-    seen.add(key);
-    items.push(item);
-    if (items.length >= 5) break;
+  for (let i = 0; i < 25 && items.length < 5; i++) {
+    for (const list of lists) {
+      const item = list[i];
+      if (!item || normalize(item.artist) !== normalize(artist)) continue;
+      // Treat "Song", "Song (Radio Edit)" and "Song [Live]" as the same song.
+      const key = normalize(item.title).replace(/\s*[\(\[].*$/, "");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push(item);
+      if (items.length >= 5) break;
+    }
   }
   return items;
 }
@@ -326,12 +371,12 @@ function pickTheme(mood, seed) {
 const GENRE_TEMPO_GUESS = {
   [GENRES.DANCE]: 122, [GENRES.HIPHOP]: 95, [GENRES.ROCK]: 130,
   [GENRES.RNB]: 90, [GENRES.BALLAD]: 72, [GENRES.LATIN]: 100,
-  [GENRES.REGGAE]: 78, [GENRES.POP]: 112,
+  [GENRES.REGGAE]: 78, [GENRES.POP]: 112, [GENRES.COUNTRY]: 104,
 };
 const GENRE_ENERGY_GUESS = {
   [GENRES.DANCE]: 0.16, [GENRES.HIPHOP]: 0.13, [GENRES.ROCK]: 0.16,
   [GENRES.RNB]: 0.08, [GENRES.BALLAD]: 0.05, [GENRES.LATIN]: 0.13,
-  [GENRES.REGGAE]: 0.08, [GENRES.POP]: 0.11,
+  [GENRES.REGGAE]: 0.08, [GENRES.POP]: 0.11, [GENRES.COUNTRY]: 0.1,
 };
 
 async function profileFromRemote(item) {
