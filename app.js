@@ -468,6 +468,14 @@ function setFilter(filter) {
   const apply = (list) =>
     filter === "all" ? list : list.filter((m) => m.reasons.includes(filter));
 
+  // The same or a close type of music only — unrelated types appear only
+  // when there would otherwise be almost nothing to show.
+  const shelf = (list, size) => {
+    const close = list.filter((m) => m.genreRank < 2);
+    const pool = close.length >= 3 ? close : list;
+    return pool.slice(0, size);
+  };
+
   const container = $("matchSections");
   container.innerHTML = "";
   const lang = (currentProfile && currentProfile.lang) || "en";
@@ -478,15 +486,15 @@ function setFilter(filter) {
     sections = [
       {
         title: `${LANG_NAMES[lang]} songs`,
-        list: apply(currentMatches.filter((m) => (m.song.lang || "en") === lang)).slice(0, 6),
+        list: shelf(apply(currentMatches.filter((m) => (m.song.lang || "en") === lang)), 6),
       },
       {
         title: "English songs",
-        list: apply(currentMatches.filter((m) => (m.song.lang || "en") === "en")).slice(0, 6),
+        list: shelf(apply(currentMatches.filter((m) => (m.song.lang || "en") === "en")), 6),
       },
     ];
   } else {
-    sections = [{ title: "", list: apply(currentMatches).slice(0, 9) }];
+    sections = [{ title: "", list: shelf(apply(currentMatches), 9) }];
   }
 
   let any = false;

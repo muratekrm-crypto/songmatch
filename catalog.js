@@ -1706,7 +1706,7 @@ const SONG_LANGS = {
     "Tarkan", "Sezen Aksu", "Barış Manço", "Cem Karaca", "MFÖ",
     "Ajda Pekkan", "Müslüm Gürses", "Teoman", "Duman", "Kayahan",
     "Ahmet Kaya", "Zeki Müren", "Orhan Gencebay", "Yalın", "Gülşen",
-    "Ezhel", "Şebnem Ferah", "Athena", "Mabel Matiz",
+    "Ezhel", "Şebnem Ferah", "Athena", "Mabel Matiz", "Kenan Doğulu",
   ],
   es: [
     "Luis Fonsi ft. Daddy Yankee", "Enrique Iglesias", "Rosalía",

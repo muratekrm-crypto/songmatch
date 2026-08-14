@@ -141,10 +141,24 @@ function detectLangFromText(text) {
    Matching — compare the picked song to every other catalog song
    ========================================================================== */
 
+/** Which types of music are close cousins of each other. */
+const GENRE_NEIGHBORS = {
+  [GENRES.POP]: [GENRES.DANCE, GENRES.RNB, GENRES.COUNTRY],
+  [GENRES.DANCE]: [GENRES.POP, GENRES.LATIN],
+  [GENRES.RNB]: [GENRES.POP, GENRES.HIPHOP, GENRES.REGGAE],
+  [GENRES.HIPHOP]: [GENRES.RNB],
+  [GENRES.ROCK]: [GENRES.POP],
+  [GENRES.BALLAD]: [GENRES.RNB, GENRES.POP, GENRES.COUNTRY],
+  [GENRES.LATIN]: [GENRES.DANCE, GENRES.POP],
+  [GENRES.REGGAE]: [GENRES.RNB, GENRES.HIPHOP],
+  [GENRES.COUNTRY]: [GENRES.POP, GENRES.BALLAD],
+};
+
 function matchSongs(profile) {
   const selfKey = normalize(profile.name) + "|" + normalize(profile.artist);
   const profileLang = profile.lang || "en";
   const profileArtist = normalize(profile.artist);
+  const neighbors = GENRE_NEIGHBORS[profile.genre] || [];
   // For live picks the "words talk about" is a guess, so it counts less.
   const themeWeight = profile.guessedTheme ? 10 : 22;
 
@@ -156,6 +170,13 @@ function matchSongs(profile) {
     .map((song) => {
       let score = 0;
       const reasons = [];
+
+      // The type of music leads: same type first, close cousins second,
+      // everything else only as a last resort.
+      const genreRank =
+        song.genre === profile.genre ? 0 : neighbors.includes(song.genre) ? 1 : 2;
+      if (genreRank === 0) { score += 45; reasons.push("genre"); }
+      else if (genreRank === 1) { score += 15; reasons.push("genreClose"); }
 
       if (normalize(song.artist) === profileArtist ||
           normalize(song.artist).includes(profileArtist)) {
@@ -176,25 +197,25 @@ function matchSongs(profile) {
       }
       if (song.mood === profile.mood) { score += 30; reasons.push("mood"); }
       if (song.theme === profile.theme) { score += themeWeight; reasons.push("theme"); }
-      if (song.genre === profile.genre) { score += 20; reasons.push("genre"); }
 
       // Tiny stable tie-breaker so equal songs don't always sort the same way.
       score += hashString(song.title + profile.seed) % 7;
 
-      const percent = Math.min(99, Math.max(55, Math.round(50 + score * 0.4)));
-      return { song, score, percent, reasons };
+      const percent = Math.min(99, Math.max(55, Math.round(48 + score * 0.38)));
+      return { song, score, percent, reasons, genreRank };
     })
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => a.genreRank - b.genreRank || b.score - a.score);
 }
 
 function whyItMatches(match, profile) {
   const bits = [];
+  if (match.reasons.includes("genre")) bits.push(`the same type of music (${match.song.genre})`);
+  if (match.reasons.includes("genreClose")) bits.push(`a close type of music (${match.song.genre})`);
   if (match.reasons.includes("artist")) bits.push("the same singer");
   if (match.reasons.includes("lang")) bits.push(`words sung in ${LANG_NAMES[profile.lang] || profile.lang} too`);
   if (match.reasons.includes("beat")) bits.push(`the same ${profile.speed.toLowerCase()} beat`);
   if (match.reasons.includes("mood")) bits.push(`that ${profile.mood.toLowerCase()} feeling`);
   if (match.reasons.includes("theme")) bits.push(`words about ${profile.theme.toLowerCase()} too`);
-  if (match.reasons.includes("genre")) bits.push(`the same type of music (${match.song.genre})`);
   if (!bits.length) return "A fresh pick that still fits your vibe.";
   if (bits.length === 1) return `It has ${bits[0]}.`;
   const last = bits.pop();
