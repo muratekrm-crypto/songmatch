@@ -261,8 +261,10 @@ function chooseRow(row) {
 function renderResults(profile) {
   currentProfile = profile;
   $("songName").textContent = profile.name;
+  const langName = LANG_NAMES[profile.lang] || "";
   $("songArtist").textContent =
-    `by ${profile.artist}${profile.year ? " · " + profile.year : ""}`;
+    `by ${profile.artist}${profile.year ? " · " + profile.year : ""}` +
+    (langName ? ` · sung in ${langName}` : "");
 
   // The three platforms, with exact pages filled in as soon as we have them.
   const appleUrl = profile.remoteItem ? profile.remoteItem.appleUrl : "";

@@ -92,13 +92,50 @@ function guessLang(item) {
   if (g.includes("french") || g.includes("chanson")) return "fr";
   if (g.includes("latin") || g.includes("reggaeton") || g.includes("flamenco")) return "es";
   const s = item.title + " " + item.artist;
-  if (/[ğışİĞŞ]/.test(s)) return "tr";
+  if (/[ğışİĞŞöüÖÜ]/.test(s)) return "tr";
   if (/[ñ¿¡]/.test(s)) return "es";
   if (/[àâêîôûœè]/.test(s)) return "fr";
   return "en";
 }
 
 const LANG_NAMES = { tr: "Turkish", es: "Spanish", fr: "French", en: "English" };
+
+/* ---------- The surest way to know a song's language: its real words ----------
+   Every language leans on its own little words. When we have the lyrics,
+   counting those words tells us the language with high confidence. */
+
+const LANG_STOPWORDS = {
+  tr: ["bir", "bu", "ve", "ben", "sen", "beni", "seni", "bana", "sana", "ama",
+    "gibi", "yok", "değil", "çok", "diye", "daha", "aşk", "gece", "seviyorum",
+    "olsun", "artık", "şimdi", "hiç", "neden", "böyle", "kalbim", "sensiz",
+    "yine", "kadar", "her", "canım", "gel", "beraber", "unutma"],
+  es: ["el", "la", "los", "las", "que", "de", "y", "tu", "te", "mi", "no",
+    "por", "para", "como", "está", "quiero", "amor", "corazón", "noche",
+    "nunca", "siempre", "cuando", "porque", "vida", "conmigo", "eres",
+    "todo", "nada", "más", "solo"],
+  fr: ["je", "tu", "le", "la", "les", "de", "et", "que", "ne", "pas", "mon",
+    "ma", "mes", "pour", "avec", "est", "c'est", "dans", "tout", "rien",
+    "jamais", "toujours", "amour", "nuit", "cœur", "moi", "toi", "suis",
+    "comme", "quand"],
+  en: ["the", "you", "and", "to", "of", "it", "my", "in", "me", "we", "your",
+    "is", "on", "for", "all", "but", "with", "love", "never", "always",
+    "night", "heart", "when", "what", "don't", "know", "like", "just",
+    "want", "got"],
+};
+
+function detectLangFromText(text) {
+  const words = normalize(text).split(/[^a-z']+/).filter(Boolean);
+  if (words.length < 15) return null;
+  let best = null, bestShare = 0;
+  for (const [lang, stops] of Object.entries(LANG_STOPWORDS)) {
+    const stopSet = new Set(stops.map(normalize));
+    let hits = 0;
+    for (const w of words) if (stopSet.has(w)) hits++;
+    const share = hits / words.length;
+    if (share > bestShare) { bestShare = share; best = lang; }
+  }
+  return bestShare >= 0.05 ? best : null;
+}
 
 /* ==========================================================================
    Matching — compare the picked song to every other catalog song
@@ -791,11 +828,13 @@ async function profileFromRemote(item) {
     ? pickMoodFromSound(tempo, energy, audio.mode, seed)
     : pickMood(tempo, energy, seed);
 
-  // The words: read the real lyrics when they exist.
-  let theme = null, lyricsFound = false;
+  // The words: read the real lyrics when they exist — for what they talk
+  // about AND for what language they're sung in.
+  let theme = null, lyricsFound = false, langFromLyrics = null;
   if (lyricsR.status === "fulfilled") {
     theme = themeFromLyrics(lyricsR.value);
     if (theme) lyricsFound = true;
+    langFromLyrics = detectLangFromText(lyricsR.value);
   }
   if (!theme) theme = pickTheme(mood, seed >>> 2);
 
@@ -817,7 +856,8 @@ async function profileFromRemote(item) {
     theme,
     lyricsFound,
     guessedTheme: !lyricsFound,
-    lang: guessLang(item),
+    lang: langFromLyrics || guessLang(item),
+    langSource: langFromLyrics ? "lyrics" : "guess",
     seed,
   };
 }
