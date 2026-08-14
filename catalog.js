@@ -1695,3 +1695,35 @@ const CATALOG = [
     },
   },
 ];
+
+/* --------------------------------------------------------------------------
+   The language each song is sung in — used to find truly similar songs.
+   Everything not listed here is sung in English.
+   -------------------------------------------------------------------------- */
+
+const SONG_LANGS = {
+  tr: [
+    "Tarkan", "Sezen Aksu", "Barış Manço", "Cem Karaca", "MFÖ",
+    "Ajda Pekkan", "Müslüm Gürses", "Teoman", "Duman", "Kayahan",
+    "Ahmet Kaya", "Zeki Müren", "Orhan Gencebay", "Yalın", "Gülşen",
+    "Ezhel", "Şebnem Ferah", "Athena", "Mabel Matiz",
+  ],
+  es: [
+    "Luis Fonsi ft. Daddy Yankee", "Enrique Iglesias", "Rosalía",
+    "J Balvin", "Daddy Yankee", "Julio Iglesias", "Gipsy Kings",
+    "Manu Chao", "Selena", "Ricky Martin", "Alejandro Sanz",
+    "Karol G", "Bad Bunny",
+  ],
+  fr: [
+    "Édith Piaf", "Charles Aznavour", "Jacques Brel", "Stromae",
+    "Indila", "ZAZ", "Céline Dion", "Serge Gainsbourg", "Angèle",
+    "Aya Nakamura", "Joe Dassin", "Claude François",
+  ],
+};
+
+for (const song of CATALOG) {
+  song.lang = "en";
+  for (const [lang, artists] of Object.entries(SONG_LANGS)) {
+    if (artists.includes(song.artist)) song.lang = lang;
+  }
+}

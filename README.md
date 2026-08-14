@@ -27,7 +27,7 @@ python3 -m http.server 8000
 2. **We read its vibe** — for live-catalog songs the app really listens: it downloads the song's official 30-second preview and analyzes it in your browser to find the beat speed and energy. The result is shown in four plain-word tiles: **Type of music · Mood · Beat speed · The words talk about**. If the preview can't be analyzed, a sensible guess from the song's music type steps in.
 3. **You discover**:
    - **About the artist** — real-life info for the picked song's artist: curated stories for catalog artists, and **live Wikipedia summaries with a photo** for everyone else.
-   - **Songs you'll love** — ranked matches with a match % ring, plain-words reasons, and filters (*Same beat / Same mood / Same story*).
+   - **Songs you'll love** — ranked matches with a match % ring, plain-words reasons, and filters (*Same beat / Same mood / Same story*). Matching is language-aware (a Turkish pick favors Turkish songs) and same-artist-aware, and the "type of music" shown is the platform's own genre name — judged from the actual sound when the catalog gives none.
    - **More from this artist** — fresh songs by the same artist from the live catalog, each with a tap-to-play 30-second taste.
    - **Listen on YouTube Music, Spotify and Apple Music** — three buttons on the picked song. The exact page on each platform is resolved live through the public song.link service (marked with a check when confirmed); until then the buttons open the song in each platform's own search. Match cards carry the same three links.
    - A 30-second player for your picked song.

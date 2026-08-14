@@ -284,7 +284,7 @@ function renderResults(profile) {
       .catch(() => { /* keep the search links — they always work */ });
   }
 
-  $("traitGenre").textContent = profile.genre;
+  $("traitGenre").textContent = profile.genreLabel || profile.genre;
   $("traitMood").textContent = profile.mood;
   $("traitBeat").textContent = profile.speed;
   $("traitBeatExtra").textContent = `About ${profile.tempo} beats every minute`;

@@ -76,11 +76,29 @@ function profileFromSong(song) {
     tempo: song.tempo,
     speed: speedClass(song.tempo),
     genre: song.genre,
+    genreLabel: song.genre,
     mood: song.mood,
     theme: song.theme,
+    guessedTheme: false,
+    lang: song.lang || "en",
     seed: hashString(song.title + "|" + song.artist),
   };
 }
+
+/** What language a live-catalog song is sung in, from its genre and letters. */
+function guessLang(item) {
+  const g = (item.rawGenre || "").toLowerCase();
+  if (g.includes("turk") || g.includes("arabes")) return "tr";
+  if (g.includes("french") || g.includes("chanson")) return "fr";
+  if (g.includes("latin") || g.includes("reggaeton") || g.includes("flamenco")) return "es";
+  const s = item.title + " " + item.artist;
+  if (/[ğışİĞŞ]/.test(s)) return "tr";
+  if (/[ñ¿¡]/.test(s)) return "es";
+  if (/[àâêîôûœè]/.test(s)) return "fr";
+  return "en";
+}
+
+const LANG_NAMES = { tr: "Turkish", es: "Spanish", fr: "French", en: "English" };
 
 /* ==========================================================================
    Matching — compare the picked song to every other catalog song
@@ -88,6 +106,11 @@ function profileFromSong(song) {
 
 function matchSongs(profile) {
   const selfKey = normalize(profile.name) + "|" + normalize(profile.artist);
+  const profileLang = profile.lang || "en";
+  const profileArtist = normalize(profile.artist);
+  // For live picks the "words talk about" is a guess, so it counts less.
+  const themeWeight = profile.guessedTheme ? 10 : 22;
+
   return CATALOG.filter(
     (song) =>
       song !== profile.song &&
@@ -97,6 +120,17 @@ function matchSongs(profile) {
       let score = 0;
       const reasons = [];
 
+      if (normalize(song.artist) === profileArtist ||
+          normalize(song.artist).includes(profileArtist)) {
+        score += 35;
+        reasons.push("artist");
+      }
+      if ((song.lang || "en") === profileLang) {
+        // Sharing Turkish/Spanish/French is a strong bond; sharing English
+        // says little, since most songs are in English.
+        score += profileLang === "en" ? 6 : 26;
+        if (profileLang !== "en") reasons.push("lang");
+      }
       if (speedClass(song.tempo) === profile.speed) {
         score += 30;
         reasons.push("beat");
@@ -104,13 +138,13 @@ function matchSongs(profile) {
         score += Math.max(0, 18 - Math.abs(song.tempo - profile.tempo) / 5);
       }
       if (song.mood === profile.mood) { score += 30; reasons.push("mood"); }
-      if (song.theme === profile.theme) { score += 22; reasons.push("theme"); }
-      if (song.genre === profile.genre) { score += 18; reasons.push("genre"); }
+      if (song.theme === profile.theme) { score += themeWeight; reasons.push("theme"); }
+      if (song.genre === profile.genre) { score += 20; reasons.push("genre"); }
 
       // Tiny stable tie-breaker so equal songs don't always sort the same way.
       score += hashString(song.title + profile.seed) % 7;
 
-      const percent = Math.min(99, Math.max(55, Math.round(52 + score * 0.45)));
+      const percent = Math.min(99, Math.max(55, Math.round(50 + score * 0.4)));
       return { song, score, percent, reasons };
     })
     .sort((a, b) => b.score - a.score)
@@ -119,6 +153,8 @@ function matchSongs(profile) {
 
 function whyItMatches(match, profile) {
   const bits = [];
+  if (match.reasons.includes("artist")) bits.push("the same singer");
+  if (match.reasons.includes("lang")) bits.push(`words sung in ${LANG_NAMES[profile.lang] || profile.lang} too`);
   if (match.reasons.includes("beat")) bits.push(`the same ${profile.speed.toLowerCase()} beat`);
   if (match.reasons.includes("mood")) bits.push(`that ${profile.mood.toLowerCase()} feeling`);
   if (match.reasons.includes("theme")) bits.push(`words about ${profile.theme.toLowerCase()} too`);
@@ -464,6 +500,45 @@ function pickTheme(mood, seed) {
   return list[Math.abs(seed) % list.length];
 }
 
+/** How sharp/sparkly the sound is: how often the wave crosses zero. */
+function zeroCrossingRate(samples) {
+  let crossings = 0;
+  const step = 4;
+  for (let i = step; i < samples.length; i += step) {
+    if ((samples[i] >= 0) !== (samples[i - step] >= 0)) crossings++;
+  }
+  return crossings / (samples.length / step);
+}
+
+/** Judge the type of music from the sound itself, when the catalog gives none. */
+function pickGenreFromSound(bpm, energy, brightness, seed) {
+  const fast = bpm > 125, slow = bpm < 90;
+  const loud = energy > 0.12, quiet = energy < 0.06;
+  const bright = brightness > 0.09;
+  if (slow && quiet) return GENRES.BALLAD;
+  if (slow && bright) return GENRES.RNB;
+  if (slow) return seed % 2 ? GENRES.RNB : GENRES.HIPHOP;
+  if (fast && loud && !bright) return GENRES.ROCK;
+  if (fast && bright) return GENRES.DANCE;
+  if (fast) return seed % 2 ? GENRES.POP : GENRES.HIPHOP;
+  if (loud && bright) return GENRES.DANCE;
+  if (loud) return GENRES.POP;
+  return seed % 2 ? GENRES.POP : GENRES.RNB;
+}
+
+/** The platform's own genre names, tidied up for the screen. */
+function platformGenreLabel(raw) {
+  const map = {
+    "hip-hop/rap": "Hip-hop",
+    "r&b/soul": "R&B / Soul",
+    "singer/songwriter": "Singer & songwriter",
+    "alternative": "Alternative rock",
+    "türkçe pop": "Turkish Pop",
+    "worldwide": "World",
+  };
+  return map[raw.toLowerCase()] || raw;
+}
+
 /** Typical beat speeds and energy per type of music, for when we can't listen. */
 const GENRE_TEMPO_GUESS = {
   [GENRES.DANCE]: 122, [GENRES.HIPHOP]: 95, [GENRES.ROCK]: 130,
@@ -478,8 +553,7 @@ const GENRE_ENERGY_GUESS = {
 
 async function profileFromRemote(item) {
   const seed = hashString(item.title + "|" + item.artist);
-  const genre = friendlyGenre(item.rawGenre);
-  let tempo = null, energy = null;
+  let tempo = null, energy = null, brightness = null;
 
   if (item.previewUrl) {
     try {
@@ -494,9 +568,24 @@ async function profileFromRemote(item) {
       const env = energyEnvelope(mono, 2048, 512);
       tempo = estimateTempo(env, audio.sampleRate / 512);
       energy = env.reduce((a, b) => a + b, 0) / (env.length || 1);
+      brightness = zeroCrossingRate(mono);
     } catch (err) {
       console.warn("SongMatch: could not listen to the preview, using a genre guess.", err);
     }
+  }
+
+  // Type of music: trust the platform's own genre when it gives one;
+  // otherwise judge it from the sound of the preview itself.
+  let genre, genreLabel;
+  if (item.rawGenre) {
+    genre = friendlyGenre(item.rawGenre);
+    genreLabel = platformGenreLabel(item.rawGenre);
+  } else if (tempo != null && energy != null) {
+    genre = pickGenreFromSound(tempo, energy, brightness == null ? 0.08 : brightness, seed);
+    genreLabel = genre;
+  } else {
+    genre = GENRES.POP;
+    genreLabel = genre;
   }
 
   if (!tempo) tempo = GENRE_TEMPO_GUESS[genre] + (seed % 21) - 10;
@@ -514,8 +603,11 @@ async function profileFromRemote(item) {
     tempo,
     speed: speedClass(tempo),
     genre,
+    genreLabel,
     mood,
     theme: pickTheme(mood, seed >>> 2),
+    guessedTheme: true,
+    lang: guessLang(item),
     seed,
   };
 }
