@@ -20,7 +20,7 @@ python3 -m http.server 8000
 ## What it does
 
 1. **You type a name** — a big search box with instant suggestions from two places at once:
-   - **the live song catalog** — Apple's free public search API, covering millions of songs (no account or key needed). We query the **US, Turkish, French and Spanish song stores at the same time** and merge the results, so songs in all four languages surface properly. (Fun fact: Shazam is owned by Apple and identifies songs against this same catalog.)
+   - **two live song catalogs at once** — Apple's free public search API (the same catalog Shazam identifies songs against) and **Deezer's ~90-million-song catalog**. Apple is asked through its US and Turkish stores (plus France/Spain when the typed words look French or Spanish), Deezer through its keyless JSONP interface, and the answers are merged and deduped. Searches are cached and rate-limit friendly — if one catalog is down or throttled, the other still answers.
    - **our own tagged catalog** of 103 well-known songs across English, Turkish, Spanish and French.
 
    Every suggestion shows the **artist and year next to the song name**, so you always know exactly which song you're picking — type "Unstoppable" and you'll see Sia's and The Score's versions side by side, with cover art.
@@ -35,7 +35,7 @@ If the internet is unreachable, everything falls back to the built-in catalog wi
 
 ## Why not Spotify / YouTube APIs?
 
-Spotify, YouTube and Apple Music's full APIs all require registered developer accounts, secret keys, or paid tokens — none of which can live safely inside a public web page. Apple's *search* API is the one big catalog that is free, keyless, and browser-friendly, which makes it the right engine for this stage of the app. Swapping in Spotify/YouTube later only means replacing the two functions `searchRemote()` and `moreFromArtist()` in `search.js` with server-side calls.
+Spotify, YouTube and Apple Music's full APIs all require registered developer accounts, secret keys, or paid tokens — none of which can live safely inside a public web page. Apple's *search* API and Deezer's search API are the two big catalogs that are free, keyless, and browser-friendly, so the app uses both. Swapping in Spotify/YouTube later only means replacing `searchRemote()` and `moreFromArtist()` in `search.js` with server-side calls.
 
 ## Design
 

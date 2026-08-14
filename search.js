@@ -169,11 +169,66 @@ function remoteItem(r) {
   };
 }
 
-/**
- * The song stores we search at the same time, so songs in every language
- * surface properly: United States (English), Turkey, France and Spain.
- */
-const STOREFRONTS = ["US", "TR", "FR", "ES"];
+/* ---------- Second live catalog: Deezer (~90 million songs) ----------
+   Deezer answers through JSONP — a script tag, not a fetch — so it works
+   from any page, even opened straight from a file, and its request limits
+   are far more generous than Apple's (~50 calls every 5 seconds). */
+
+let jsonpCounter = 0;
+function jsonp(url, ms = 6000) {
+  return new Promise((resolve, reject) => {
+    const cb = "__songmatchCb" + (++jsonpCounter);
+    const script = document.createElement("script");
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("jsonp timeout"));
+    }, ms);
+    function cleanup() {
+      clearTimeout(timer);
+      // A very late answer just cleans itself up quietly.
+      window[cb] = () => { delete window[cb]; };
+      script.remove();
+    }
+    window[cb] = (data) => { cleanup(); resolve(data); };
+    script.onerror = () => { cleanup(); reject(new Error("jsonp failed")); };
+    script.src = url + (url.includes("?") ? "&" : "?") + "output=jsonp&callback=" + cb;
+    document.head.appendChild(script);
+  });
+}
+
+function deezerItem(t) {
+  if (!t || !t.title || !t.artist || !t.artist.name) return null;
+  return {
+    remote: true,
+    title: t.title,
+    artist: t.artist.name,
+    year: "", // Deezer's quick search doesn't include the year
+    rawGenre: "",
+    artwork: (t.album && (t.album.cover_medium || t.album.cover)) || "",
+    previewUrl: t.preview || "",
+  };
+}
+
+async function searchDeezer(query, limit = 15) {
+  const data = await jsonp(
+    "https://api.deezer.com/search?q=" + encodeURIComponent(query) + "&limit=" + limit
+  );
+  if (!data || !Array.isArray(data.data)) throw new Error("deezer search failed");
+  return data.data.map(deezerItem).filter(Boolean);
+}
+
+/* ---------- Apple's song stores ----------
+   Apple allows only ~20 calls per minute, so we choose stores carefully:
+   always the US and Turkish stores, plus France/Spain only when the words
+   being typed look French or Spanish. */
+
+function storefrontsFor(query) {
+  const stores = ["US", "TR"];
+  const q = query.toLowerCase();
+  if (/[éèêëàâîïôûùœ]/.test(q)) stores.push("FR");
+  if (/[ñáíóú¿¡]/.test(q)) stores.push("ES");
+  return stores;
+}
 
 async function fetchStorefront(query, country, limit) {
   const url = `${SONG_API}?term=${encodeURIComponent(query)}&entity=song&limit=${limit}&country=${country}`;
@@ -184,15 +239,23 @@ async function fetchStorefront(query, country, limit) {
 }
 
 /**
- * Search the live song catalog across all four stores at once.
- * Results are interleaved store by store, then deduped, so a Turkish query
- * isn't buried under US results (and the other way around).
- * Throws only when every store is unreachable.
+ * Search both live catalogs at once — Apple's stores and Deezer.
+ * Results are interleaved source by source, then deduped, so a Turkish
+ * query isn't buried under US results (and the other way around).
+ * Every answer is remembered, so retyping the same thing costs nothing.
+ * Throws only when every source is unreachable.
  */
+const searchCache = new Map();
+
 async function searchRemote(query) {
-  const settled = await Promise.allSettled(
-    STOREFRONTS.map((c) => fetchStorefront(query, c, 8))
-  );
+  const cacheKey = normalize(query.trim());
+  if (searchCache.has(cacheKey)) return searchCache.get(cacheKey);
+
+  const attempts = [
+    ...storefrontsFor(query).map((c) => fetchStorefront(query, c, 8)),
+    searchDeezer(query),
+  ];
+  const settled = await Promise.allSettled(attempts);
   const lists = settled
     .filter((s) => s.status === "fulfilled")
     .map((s) => s.value);
@@ -200,7 +263,7 @@ async function searchRemote(query) {
 
   const seen = new Set();
   const items = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 15; i++) {
     for (const list of lists) {
       const item = list[i];
       if (!item) continue;
@@ -210,6 +273,7 @@ async function searchRemote(query) {
       items.push(item);
     }
   }
+  searchCache.set(cacheKey, items);
   return items;
 }
 
@@ -223,10 +287,34 @@ function dedupeAgainstCatalog(remoteList, localList) {
   );
 }
 
-/** More songs by the same artist, from all four song stores at once. */
+/** More songs by the same artist — Apple (US + TR) and Deezer together. */
+const artistCache = new Map();
+
 async function moreFromArtist(artist, excludeTitle) {
-  const settled = await Promise.allSettled(
-    STOREFRONTS.map((c) =>
+  const cacheKey = "artist|" + normalize(artist);
+  const cached = artistCache.get(cacheKey);
+
+  const build = (lists) => {
+    const seen = new Set([normalize(excludeTitle).replace(/\s*[\(\[].*$/, "")]);
+    const items = [];
+    for (let i = 0; i < 25 && items.length < 5; i++) {
+      for (const list of lists) {
+        const item = list[i];
+        if (!item || normalize(item.artist) !== normalize(artist)) continue;
+        // Treat "Song", "Song (Radio Edit)" and "Song [Live]" as the same song.
+        const key = normalize(item.title).replace(/\s*[\(\[].*$/, "");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push(item);
+        if (items.length >= 5) break;
+      }
+    }
+    return items;
+  };
+  if (cached) return build(cached);
+
+  const settled = await Promise.allSettled([
+    ...["US", "TR"].map((c) =>
       fetchWithTimeout(
         `${SONG_API}?term=${encodeURIComponent(artist)}&entity=song&attribute=artistTerm&limit=25&country=${c}`,
         6000
@@ -236,28 +324,16 @@ async function moreFromArtist(artist, excludeTitle) {
           return res.json();
         })
         .then((data) => (data.results || []).map(remoteItem).filter(Boolean))
-    )
-  );
+    ),
+    searchDeezer('artist:"' + artist + '"', 25),
+  ]);
   const lists = settled
     .filter((s) => s.status === "fulfilled")
     .map((s) => s.value);
   if (!lists.length) throw new Error("artist search unreachable");
 
-  const seen = new Set([normalize(excludeTitle).replace(/\s*[\(\[].*$/, "")]);
-  const items = [];
-  for (let i = 0; i < 25 && items.length < 5; i++) {
-    for (const list of lists) {
-      const item = list[i];
-      if (!item || normalize(item.artist) !== normalize(artist)) continue;
-      // Treat "Song", "Song (Radio Edit)" and "Song [Live]" as the same song.
-      const key = normalize(item.title).replace(/\s*[\(\[].*$/, "");
-      if (seen.has(key)) continue;
-      seen.add(key);
-      items.push(item);
-      if (items.length >= 5) break;
-    }
-  }
-  return items;
+  artistCache.set(cacheKey, lists);
+  return build(lists);
 }
 
 /* ==========================================================================

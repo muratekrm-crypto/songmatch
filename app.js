@@ -103,12 +103,20 @@ function renderSuggestions(rows, note) {
 
 async function runSearch(query) {
   const token = ++searchToken;
-  if (!query.trim()) {
+  const trimmed = query.trim();
+  if (!trimmed) {
     closeSuggestions();
     return;
   }
 
   const local = localRows(query);
+
+  // One letter isn't enough to search the big catalogs — show local hits only.
+  if (trimmed.length < 2) {
+    renderSuggestions(local, local.length ? "" : "Keep typing…");
+    return;
+  }
+
   renderSuggestions(local, "Searching millions of songs…");
 
   let note = "";
@@ -121,11 +129,11 @@ async function runSearch(query) {
   } catch (err) {
     note = local.length
       ? ""
-      : "Can't reach the big song catalog right now — try a popular song below, or check your internet.";
+      : "Can't reach the big song catalogs right now — try a popular song below, or check your internet.";
   }
   if (token !== searchToken) return; // a newer search took over
 
-  const rows = local.concat(remote).slice(0, 8);
+  const rows = local.concat(remote).slice(0, 10);
   if (!rows.length && !note) {
     note = "We couldn't find that one — check the spelling and try again.";
   }
@@ -148,7 +156,7 @@ function highlightActive() {
 
 searchInput.addEventListener("input", () => {
   clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => runSearch(searchInput.value), 250);
+  debounceTimer = setTimeout(() => runSearch(searchInput.value), 450);
 });
 
 searchInput.addEventListener("focus", () => {
