@@ -463,16 +463,49 @@ filterChips.forEach((chip) =>
 
 function setFilter(filter) {
   filterChips.forEach((c) => c.classList.toggle("active", c.dataset.filter === filter));
-  const list =
-    filter === "all"
-      ? currentMatches
-      : currentMatches.filter((m) => m.reasons.includes(filter));
-  renderMatchCards(list);
-  $("noMatches").hidden = list.length > 0;
+  const apply = (list) =>
+    filter === "all" ? list : list.filter((m) => m.reasons.includes(filter));
+
+  const container = $("matchSections");
+  container.innerHTML = "";
+  const lang = (currentProfile && currentProfile.lang) || "en";
+
+  // A non-English pick gets two shelves: its own language first, then English.
+  let sections;
+  if (lang !== "en") {
+    sections = [
+      {
+        title: `${LANG_NAMES[lang]} songs`,
+        list: apply(currentMatches.filter((m) => (m.song.lang || "en") === lang)).slice(0, 6),
+      },
+      {
+        title: "English songs",
+        list: apply(currentMatches.filter((m) => (m.song.lang || "en") === "en")).slice(0, 6),
+      },
+    ];
+  } else {
+    sections = [{ title: "", list: apply(currentMatches).slice(0, 9) }];
+  }
+
+  let any = false;
+  for (const section of sections) {
+    if (!section.list.length) continue;
+    any = true;
+    if (section.title) {
+      const heading = document.createElement("h3");
+      heading.className = "match-section-title";
+      heading.textContent = section.title;
+      container.appendChild(heading);
+    }
+    const grid = document.createElement("div");
+    grid.className = "match-grid";
+    renderMatchCards(section.list, grid);
+    container.appendChild(grid);
+  }
+  $("noMatches").hidden = any;
 }
 
-function renderMatchCards(list) {
-  const grid = $("matchGrid");
+function renderMatchCards(list, grid) {
   grid.innerHTML = "";
 
   list.forEach((match, i) => {

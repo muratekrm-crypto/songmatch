@@ -625,11 +625,31 @@ img.suggest-avatar { object-fit: cover; border-radius: 12px; }
 
 /* Match cards */
 
+#matchSections { padding-bottom: 36px; }
+
+.match-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin: 4px 0 14px;
+}
+
+.match-section-title::before {
+  content: "";
+  width: 4px;
+  height: 18px;
+  border-radius: 2px;
+  background: linear-gradient(var(--red-bright), var(--red-deep));
+  box-shadow: 0 0 10px var(--red-glow);
+}
+
 .match-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 18px;
-  padding-bottom: 40px;
+  padding-bottom: 26px;
 }
 
 .match-card {

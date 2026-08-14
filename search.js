@@ -147,8 +147,7 @@ function matchSongs(profile) {
       const percent = Math.min(99, Math.max(55, Math.round(50 + score * 0.4)));
       return { song, score, percent, reasons };
     })
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 9);
+    .sort((a, b) => b.score - a.score);
 }
 
 function whyItMatches(match, profile) {
